@@ -74,7 +74,15 @@ impl Context {
                     );
                 }
                 Ok(DiskRef {
+                    #[cfg(not(iris_slot_devices))]
                     id,
+                    #[cfg(iris_slot_devices)]
+                    at: iris::topology::scsi_target_slot(
+                        &self.hardware.profile.slots(),
+                        id / 16,
+                        id % 16,
+                    )
+                    .ok_or_else(|| format!("No SCSI target for checkpoint disk {id}"))?,
                     path: disk.path.clone(),
                     size_bytes: fs::metadata(&disk.path).map_err(|e| e.to_string())?.len(),
                 })

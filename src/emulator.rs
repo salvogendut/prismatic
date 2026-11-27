@@ -1,17 +1,21 @@
 //! Iris owns the machine on a worker; SDL only sees status and the latest frame.
+#[cfg(all(test, iris_slot_devices))]
+use crate::compat::ScsiTopology;
 use crate::{
     activity::{self, Activity},
     display::Frame,
     media::{self, MediaSettings},
     settings::{AdvancedSettings, MachineSettings, SerialLogging},
 };
+#[cfg(not(iris_bar_pixels))]
+use iris::disp::{BarStats, StatusBar, StatusBarTexture};
 use iris::{
     compositor::SwCompositor,
     config::{CacheModel, MachineConfig, MachineProfile},
     debug_overlay::DebugOverlay,
     dev::ng1::rex3::Renderer,
     dev::ps2::Ps2Controller,
-    disp::{BarStats, FB_MAX_H, FB_STRIDE, Rex3Screen, StatusBar, StatusBarTexture},
+    disp::{FB_MAX_H, FB_STRIDE, Rex3Screen},
     workstation::{MachineSlot, Workstation},
 };
 use std::{
@@ -132,18 +136,24 @@ struct CaptureRenderer {
     head: usize,
     compositor: SwCompositor,
     presented: bool,
+    #[cfg(not(iris_bar_pixels))]
     activity: Activity,
+    #[cfg(not(iris_bar_pixels))]
     cpu_counters: activity::CpuCounters,
 }
 
 impl CaptureRenderer {
     fn new(frames: FrameSlot, activity: Activity, head: usize) -> Self {
+        #[cfg(iris_bar_pixels)]
+        let _ = activity; // The worker samples CPU and network counters directly.
         Self {
             frames,
             head,
             compositor: SwCompositor::new(),
             presented: false,
+            #[cfg(not(iris_bar_pixels))]
             activity,
+            #[cfg(not(iris_bar_pixels))]
             cpu_counters: activity::CpuCounters::default(),
         }
     }
@@ -154,13 +164,15 @@ impl Renderer for CaptureRenderer {
         &mut self,
         screen: &mut Rex3Screen,
         _overlay: &mut DebugOverlay,
-        _status: &mut StatusBar,
-        _sbtex: &mut StatusBarTexture,
-        stats: &BarStats,
+        #[cfg(not(iris_bar_pixels))] _status: &mut StatusBar,
+        #[cfg(not(iris_bar_pixels))] _sbtex: &mut StatusBarTexture,
+        #[cfg(not(iris_bar_pixels))] stats: &BarStats,
+        #[cfg(iris_bar_pixels)] _bar: &[u32],
         need_readback: bool,
         live_fb_rgb: Option<&[u32]>,
         live_fb_aux: Option<&[u32]>,
     ) {
+        #[cfg(not(iris_bar_pixels))]
         self.activity.signal(
             self.cpu_counters.update(
                 std::iter::once(Some(stats.cycles)).chain(
@@ -171,6 +183,7 @@ impl Renderer for CaptureRenderer {
                 ),
             ),
         );
+        #[cfg(not(iris_bar_pixels))]
         if stats.hb & 3 != 0 {
             self.activity.signal(activity::NET);
         }
@@ -241,7 +254,6 @@ pub fn machine_config(
         nvram: path("nvram.bin")?,
         nveeprom: path("nveeprom.bin")?,
         banks: hardware.banks()?,
-        scsi: media.iris_devices().into_iter().collect(),
         no_audio: !crate::compat::AUDIO,
         headless: false,
         keyboard: hardware.keyboard,
@@ -261,6 +273,8 @@ pub fn machine_config(
         monitor_port: Some(0),
         serial_port_a: Some(0),
         serial_port_b: Some(0),
+        #[cfg(iris_slot_devices)]
+        devices: Vec::new(),
         ..MachineConfig::default()
     };
     config.machine.profile = hardware.profile;
@@ -293,8 +307,8 @@ pub fn machine_config(
     }
     config.graphics.heads = hardware.heads;
     hardware.apply_platform(&mut config, state_dir)?;
-    if hardware.fibre_only() {
-        config.scsi = MachineConfig::default().scsi;
+    if !hardware.fibre_only() {
+        media.apply_scsi(&mut config);
     }
     network.apply(&mut config)?;
     advanced.extensions.validate(hardware, media, network)?;
@@ -308,6 +322,9 @@ pub fn machine_config(
         #[cfg(iris_headless_devices)]
         config.prepare_headless();
     }
+    #[cfg(iris_slot_devices)]
+    config.clone().resolved()?.validate()?;
+    #[cfg(not(iris_slot_devices))]
     config.validate()?;
     Ok(config)
 }
@@ -429,7 +446,7 @@ impl Emulator {
         // Attach explicitly before CPU start: Iris's CLI constructor exits the
         // process on media errors. The frontend must report them in the window.
         if !hardware.native_storage() && !hardware.fibre_only() {
-            config.scsi.clear();
+            MediaSettings::default().apply_scsi(&mut config);
         }
         let media = media.clone();
         let mut hardware = hardware.clone();
@@ -473,7 +490,7 @@ impl Emulator {
                         // core own its private storage controllers.
                         let mut checked = media.clone();
                         checked.validate_files()?;
-                        config.scsi = checked.iris_devices().into_iter().collect();
+                        checked.apply_scsi(&mut config);
                     }
                     let mut install_server = if network.mode == crate::network::NetMode::Stream && network.installation.enabled() {
                         worker_status.lock().unwrap().runtime = "Checking installation media and starting server...".into();
@@ -1206,7 +1223,7 @@ mod tests {
         let context = Context::new(&hardware, &media, &advanced, &network);
         let mut config =
             machine_config(directory.path(), &hardware, &media, &advanced, &network).unwrap();
-        config.scsi.clear();
+        MediaSettings::default().apply_scsi(&mut config);
         let native = thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
             .spawn(move || iris::workstation::build(config).unwrap())
@@ -2060,6 +2077,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.keyboard, KeyboardLayout::Iso);
+        #[cfg(iris_slot_devices)]
+        assert!(config.disks().is_empty());
+        #[cfg(not(iris_slot_devices))]
         assert!(config.scsi.is_empty());
         #[cfg(iris_embedded_prom)]
         assert_eq!(config.prom, "(embedded)");
@@ -2229,6 +2249,11 @@ mod tests {
                 #[cfg(not(iris_cpu_parts))]
                 assert_eq!(config.machine.cpus, hardware.cpus);
                 assert_eq!(config.banks.iter().sum::<u32>(), hardware.ram_mb);
+                #[cfg(iris_slot_devices)]
+                for (&slot, medium) in &media.devices {
+                    assert_eq!(config.disk(slot).unwrap().path, medium.path);
+                }
+                #[cfg(not(iris_slot_devices))]
                 for (&slot, device) in &config.scsi {
                     assert_eq!(device.placement(slot), (slot / 16, slot % 16));
                 }
@@ -2255,6 +2280,7 @@ mod tests {
         screen.height = 1024;
         screen.fb_rgb[0] = 0xff332211;
         screen.fb_rgb[1023 * FB_STRIDE + 1279] = 0xff665544;
+        #[cfg(not(iris_bar_pixels))]
         let stats = BarStats {
             now: Instant::now(),
             cycles: 1,
@@ -2271,9 +2297,14 @@ mod tests {
         renderer.present(
             &mut screen,
             &mut DebugOverlay::new(),
+            #[cfg(not(iris_bar_pixels))]
             &mut StatusBar::new(),
+            #[cfg(not(iris_bar_pixels))]
             &mut StatusBarTexture::new(),
+            #[cfg(not(iris_bar_pixels))]
             &stats,
+            #[cfg(iris_bar_pixels)]
+            &[],
             true,
             None,
             None,

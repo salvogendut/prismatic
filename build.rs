@@ -59,6 +59,13 @@ fn main() {
             "host_audio.rs",
             "pub use external::{OutputFactory, PcmStream}",
         ),
+        (
+            "slot_devices",
+            "config.rs",
+            "pub devices: Vec<ConfiguredDevice>",
+        ),
+        ("bar_pixels", "display/renderer.rs", "bar: &[u32]"),
+        ("expansion", "devices.rs", "pub enum DeviceModel"),
         ("diagnostics", "lib.rs", "pub mod diagnostics;"),
         ("prom", "prom_env.rs", "pub fn prepare_environment("),
         ("serial", "config.rs", "pub serial_backends:"),
@@ -139,7 +146,15 @@ fn main() {
             }
             .display()
         );
-        if fs::read_to_string(path).is_ok_and(|text| text.contains(marker)) {
+        if fs::read_to_string(path).is_ok_and(|text| {
+            text.contains(marker)
+                || (name == "bar_pixels"
+                    && text
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .contains(marker))
+        }) {
             println!("cargo:rustc-cfg=iris_{name}");
         }
     }

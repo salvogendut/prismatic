@@ -1,4 +1,6 @@
 //! Optional Iris devices. Draft validation never opens cameras or IPC bridges.
+#[cfg(iris_slot_devices)]
+use crate::compat::ScsiTopology;
 use crate::{media::MediaSettings, network::NetworkSettings, settings::MachineSettings};
 use iris::config::{MachineConfig, ScsiDeviceConfig, ScsiKind, VinoSource, VinoStandard};
 use serde::{Deserialize, Serialize};

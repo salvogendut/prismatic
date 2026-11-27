@@ -2,6 +2,8 @@
 //!
 //! Preferences for an unavailable device stay in the label, but are never
 //! passed to a core which cannot implement them. Drafts only contain data.
+#[cfg(iris_slot_devices)]
+mod slots;
 use crate::{
     media::{MediaKind, Medium},
     settings::MachineSettings,
@@ -423,6 +425,10 @@ impl RuntimeSettings {
                     {
                         continue;
                     }
+                    #[cfg(iris_slot_devices)]
+                    if slots::owns(key) {
+                        continue;
+                    }
                     if key.starts_with("nvme.") && self.text("nvme.path").is_empty() {
                         continue;
                     }
@@ -498,6 +504,8 @@ impl RuntimeSettings {
         {
             updated.audio.output = config.audio.output.clone();
         }
+        #[cfg(iris_slot_devices)]
+        self.apply_slots(&mut updated)?;
         Self::validate_ports(&updated, hardware)?;
         *config = updated;
         Ok(())
@@ -663,9 +671,20 @@ impl RuntimeSettings {
         #[cfg(iris_expansion)]
         {
             let mut paths = vec![];
+            #[cfg(iris_slot_devices)]
+            {
+                paths.extend(config.nvme().map(|n| n.path.as_str()));
+                for (_, index) in config.loop_disks() {
+                    if let Some(disk) = config.devices[index].device.scsi() {
+                        paths.push(disk.path.as_str());
+                    }
+                }
+            }
+            #[cfg(not(iris_slot_devices))]
             if !config.nvme.path.is_empty() {
                 paths.push(config.nvme.path.as_str());
             }
+            #[cfg(not(iris_slot_devices))]
             if let Some(fc) = &config.fibre_channel {
                 paths.extend(fc.disks.values().map(|d| d.path.as_str()));
             }
@@ -771,15 +790,39 @@ mod tests {
             ("fibre_channel.disk.125.path", Value::Text("fc.chd".into())),
         ]);
         let c = config(&hardware(MachineProfile::OctaneIp30), saved.clone()).unwrap();
+        #[cfg(iris_slot_devices)]
+        assert!(c.nvme().unwrap().overlay);
+        #[cfg(not(iris_slot_devices))]
         assert!(c.nvme.overlay);
+        #[cfg(iris_slot_devices)]
+        assert!(
+            c.devices[c.loop_disks()[0].1]
+                .device
+                .scsi()
+                .unwrap()
+                .overlay
+        );
+        #[cfg(not(iris_slot_devices))]
         assert!(c.fibre_channel.unwrap().disks[&125].overlay);
         let c = config(&hardware(MachineProfile::IndyIp24), saved.clone()).unwrap();
+        #[cfg(iris_slot_devices)]
+        assert!(c.nvme().is_none());
+        #[cfg(not(iris_slot_devices))]
         assert!(c.nvme.path.is_empty());
+        #[cfg(iris_slot_devices)]
+        assert!(c.loop_disks().is_empty());
+        #[cfg(not(iris_slot_devices))]
         assert!(c.fibre_channel.is_none());
         let encoded = toml::to_string(&saved).unwrap();
         assert_eq!(toml::from_str::<RuntimeSettings>(&encoded).unwrap(), saved);
         let c = config(&hardware(MachineProfile::Origin3200Ip35), saved).unwrap();
+        #[cfg(iris_slot_devices)]
+        assert!(c.nvme().is_none());
+        #[cfg(not(iris_slot_devices))]
         assert!(c.nvme.path.is_empty());
+        #[cfg(iris_slot_devices)]
+        assert_eq!(c.loop_disks().len(), 1);
+        #[cfg(not(iris_slot_devices))]
         assert_eq!(c.fibre_channel.unwrap().disks.len(), 1);
     }
 
@@ -805,7 +848,11 @@ mod tests {
         saved
             .0
             .insert("virtio_9p.slot".into(), Value::Text("exp1".into()));
-        assert!(config(&h, saved).unwrap_err().contains("both in slot"));
+        let error = config(&h, saved).unwrap_err();
+        #[cfg(iris_slot_devices)]
+        assert!(error.contains("gio1"), "{error}");
+        #[cfg(not(iris_slot_devices))]
+        assert!(error.contains("both in slot"), "{error}");
     }
 
     #[test]

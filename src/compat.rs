@@ -237,6 +237,26 @@ pub fn initialize_host() -> Result<(), String> {
     }
     Ok(())
 }
+#[cfg(iris_slot_devices)]
+pub trait ScsiTopology {
+    fn scsi_controllers(self) -> u8;
+    fn max_scsi_id(self) -> u8;
+}
+
+#[cfg(iris_slot_devices)]
+impl ScsiTopology for iris::config::MachineProfile {
+    fn scsi_controllers(self) -> u8 {
+        iris::topology::scsi_buses(&self.slots()).len() as u8
+    }
+    fn max_scsi_id(self) -> u8 {
+        iris::topology::scsi_buses(&self.slots())
+            .into_iter()
+            .flat_map(|(_, _, ids)| ids)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

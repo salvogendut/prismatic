@@ -1,4 +1,6 @@
 use crate::checkpoints::Operation as CheckpointOperation;
+#[cfg(iris_slot_devices)]
+use crate::compat::ScsiTopology;
 use crate::disk_image::{Format as DiskFormat, Request as DiskRequest};
 use crate::expert::{Field as ExpertField, Page};
 use crate::extensions::{Field as ExtensionsField, Page as ExtensionsPage};

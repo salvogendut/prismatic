@@ -1,4 +1,6 @@
 //! Image selection, read-only validation and Iris storage adapters.
+#[cfg(iris_slot_devices)]
+use crate::compat::ScsiTopology;
 use crate::{
     activity::{self, Activity},
     settings::Settings,
@@ -166,6 +168,26 @@ impl MediaSettings {
             }
         }
         Ok(())
+    }
+
+    pub fn apply_scsi(&self, config: &mut iris::config::MachineConfig) {
+        #[cfg(iris_slot_devices)]
+        {
+            // The core supplies default disks. Replace only onboard SCSI targets,
+            // keeping expansion cards and Fibre Channel disks in the configuration.
+            let old = config.disks();
+            for (slot, _) in old {
+                config.remove_disk(slot);
+            }
+            config.devices.retain(|device| !device.default);
+            for (slot, disk) in self.iris_devices() {
+                config.set_disk(slot, disk);
+            }
+        }
+        #[cfg(not(iris_slot_devices))]
+        {
+            config.scsi = self.iris_devices().into_iter().collect();
+        }
     }
 
     pub fn iris_devices(&self) -> BTreeMap<u8, ScsiDeviceConfig> {
@@ -967,6 +989,12 @@ mod tests {
                     "{profile:?}, slot {slot}"
                 );
                 if valid {
+                    #[cfg(iris_slot_devices)]
+                    assert!(
+                        iris::topology::scsi_target_slot(&profile.slots(), slot / 16, slot % 16)
+                            .is_some()
+                    );
+                    #[cfg(not(iris_slot_devices))]
                     assert_eq!(
                         media.iris_devices()[&slot].placement(slot),
                         (slot / 16, slot % 16)

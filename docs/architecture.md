@@ -166,6 +166,12 @@ including when the hints are hidden.
 
 ## Core boundary
 
+On slot-based Iris cores, Prismatic translates the saved SCSI target numbers,
+Octane expansion boards, NVMe cards and Fibre Channel disks into the core's
+slot paths when assembling a machine. The settings file keeps its existing
+layout. The SDL frontend reads CPU and network activity on the machine worker
+when the renderer receives an already-drawn status bar.
+
 The Odyssey integration incorporates Iris's existing `xiri` engine. Octane's
 selector uses the IMPACT and VPro enum variants shared by all three supported
 cores, without requiring the newer `GraphicsBoard::OCTANE` convenience constant. The existing `Workstation`

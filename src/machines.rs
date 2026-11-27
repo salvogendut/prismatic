@@ -180,7 +180,7 @@ impl MachineSettings {
                 }
                 MachineProfile::Origin3200Ip35 => {
                     config.origin3200.flash = Some(path("flash.bin")?);
-                    config.origin3200.c_bricks = self.nodes;
+                    config.origin3200.c_bricks = self.nodes.into();
                     config.origin3200.l1_port = Some(0);
                 }
                 MachineProfile::Onyx3000Ip35 => {
