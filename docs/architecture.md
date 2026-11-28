@@ -67,6 +67,11 @@ now uses `xiri`; the merged `perf/sgiemu-port` branch is retired. Compatibility
 with the fork's `main` is retained. Older arbitrary Iris revisions are not a
 supported API contract.
 
+On slot-based cores, expansion-disk validation reads every NVMe device placement
+directly. This supports both the older single-device accessor and newer cores
+with multiple NVMe devices, while checking every image for missing files and
+duplicate attachments before boot.
+
 `compat` centralizes capability flags and small adapters. The native audio,
 diagnostic and serial implementations are selected only when their APIs exist.
 Legacy serial uses Iris's own TCP listeners and console port reporting; no PTY

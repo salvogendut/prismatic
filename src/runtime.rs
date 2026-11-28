@@ -673,7 +673,7 @@ impl RuntimeSettings {
             let mut paths = vec![];
             #[cfg(iris_slot_devices)]
             {
-                paths.extend(config.nvme().map(|n| n.path.as_str()));
+                paths.extend(slots::nvmes(config).map(|n| n.path.as_str()));
                 for (_, index) in config.loop_disks() {
                     if let Some(disk) = config.devices[index].device.scsi() {
                         paths.push(disk.path.as_str());
@@ -791,7 +791,7 @@ mod tests {
         ]);
         let c = config(&hardware(MachineProfile::OctaneIp30), saved.clone()).unwrap();
         #[cfg(iris_slot_devices)]
-        assert!(c.nvme().unwrap().overlay);
+        assert!(slots::nvmes(&c).next().unwrap().overlay);
         #[cfg(not(iris_slot_devices))]
         assert!(c.nvme.overlay);
         #[cfg(iris_slot_devices)]
@@ -806,7 +806,7 @@ mod tests {
         assert!(c.fibre_channel.unwrap().disks[&125].overlay);
         let c = config(&hardware(MachineProfile::IndyIp24), saved.clone()).unwrap();
         #[cfg(iris_slot_devices)]
-        assert!(c.nvme().is_none());
+        assert!(slots::nvmes(&c).next().is_none());
         #[cfg(not(iris_slot_devices))]
         assert!(c.nvme.path.is_empty());
         #[cfg(iris_slot_devices)]
@@ -817,13 +817,52 @@ mod tests {
         assert_eq!(toml::from_str::<RuntimeSettings>(&encoded).unwrap(), saved);
         let c = config(&hardware(MachineProfile::Origin3200Ip35), saved).unwrap();
         #[cfg(iris_slot_devices)]
-        assert!(c.nvme().is_none());
+        assert!(slots::nvmes(&c).next().is_none());
         #[cfg(not(iris_slot_devices))]
         assert!(c.nvme.path.is_empty());
         #[cfg(iris_slot_devices)]
         assert_eq!(c.loop_disks().len(), 1);
         #[cfg(not(iris_slot_devices))]
         assert_eq!(c.fibre_channel.unwrap().disks.len(), 1);
+    }
+
+    #[test]
+    #[cfg(iris_slot_devices)]
+    fn every_nvme_disk_is_checked_for_duplicate_and_missing_images() {
+        use iris::{
+            config::NvmeConfig,
+            devices::{ConfiguredDevice, DeviceModel},
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first.raw");
+        let second = dir.path().join("second.raw");
+        std::fs::write(&first, vec![0; 4096]).unwrap();
+        std::fs::write(&second, vec![0; 4096]).unwrap();
+        let mut c = config(&hardware(MachineProfile::O2Ip32), Default::default()).unwrap();
+        for path in [&first, &second] {
+            c.devices.push(ConfiguredDevice {
+                device: DeviceModel::Nvme(NvmeConfig {
+                    path: path.to_str().unwrap().into(),
+                    ..Default::default()
+                }),
+                at: None,
+                name: None,
+                default: false,
+            });
+        }
+        RuntimeSettings::validate_files(&c, &Default::default()).unwrap();
+        std::fs::remove_file(&second).unwrap();
+        assert!(RuntimeSettings::validate_files(&c, &Default::default()).is_err());
+        let DeviceModel::Nvme(disk) = &mut c.devices.last_mut().unwrap().device else {
+            unreachable!()
+        };
+        disk.path = first.to_str().unwrap().into();
+        assert!(
+            RuntimeSettings::validate_files(&c, &Default::default())
+                .unwrap_err()
+                .contains("same disk cannot be attached")
+        );
     }
 
     #[test]

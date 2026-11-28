@@ -22,6 +22,15 @@ fn device(model: DeviceModel, at: Option<String>, name: Option<String>) -> Confi
     }
 }
 
+// Read placements directly: older slot-based cores expose nvme(), whereas
+// newer cores expose nvmes(). Every configured disk still needs validation.
+pub(super) fn nvmes(cfg: &MachineConfig) -> impl Iterator<Item = &NvmeConfig> {
+    cfg.devices.iter().filter_map(|entry| match &entry.device {
+        DeviceModel::Nvme(disk) => Some(disk),
+        _ => None,
+    })
+}
+
 impl RuntimeSettings {
     fn number(&self, key: &str) -> i64 {
         match self.0.get(key) {
