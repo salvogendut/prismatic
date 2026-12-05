@@ -70,6 +70,11 @@ fn main() {
             "pub use external::{OutputFactory, PcmStream}",
         ),
         (
+            "loop_slot_path",
+            "slot_path.rs",
+            "pub fn loop_id(&self, n: u8)",
+        ),
+        (
             "slot_devices",
             "config.rs",
             "pub devices: Vec<ConfiguredDevice>",
