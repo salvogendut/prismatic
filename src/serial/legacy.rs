@@ -36,8 +36,11 @@ impl Endpoints {
                 FuelIp34 => config.fuel.l1_port = Some(ports[2]),
                 TezroIp53 => {
                     config.tezro.l1_port = Some(ports[2]);
-                    config.tezro.serial_port_c = Some(ports[3]);
-                    config.tezro.serial_port_d = Some(ports[4]);
+                    #[cfg(not(iris_serial_devices))]
+                    {
+                        config.tezro.serial_port_c = Some(ports[3]);
+                        config.tezro.serial_port_d = Some(ports[4]);
+                    }
                 }
                 Origin3200Ip35 => config.origin3200.l1_port = Some(ports[2]),
                 Onyx3000Ip35 => config.onyx3000.l1_port = Some(ports[2]),

@@ -57,7 +57,8 @@ them. An existing sibling `../iris` checkout is not modified.
 A generated Cargo workspace beside the managed Iris checkout links to this
 repository's current `src`, assets and build script. This builds your latest
 Prismatic edits together with the fetched core without rewriting the root Cargo
-manifest or lockfile. Cargo builds use `--locked`; if a newer Iris dependency
+manifest or lockfile. The qualified older fork `main` uses its own lockfile in
+`packaging/core-locks/`, selected by commit. Cargo builds use `--locked`; if a newer Iris dependency
 requires a lockfile update, the build fails rather than silently resolving a new
 dependency set. The successful build's Iris and Instigator revisions and settings are recorded
 in `target/bootstrap/<source-key>/build-info.json`.
@@ -154,7 +155,10 @@ which optional capabilities are unavailable in the current build.
 ## Dependencies and features
 
 The root Cargo manifest preserves the fork's patched winit
-and block dependencies. Install Rust through rustup; `rust-toolchain.toml`
+and block dependencies. Prismatic also carries the IRIS version of
+`shared_memory_extended` from core commit `cc2e212b`. This lets Windows load the
+shared-memory code on ordinary desktops and supports older IRIS source trees
+that predate the fix. Install Rust through rustup; `rust-toolchain.toml`
 selects `nightly-2026-10-28`, the toolchain used for the Iris performance work.
 On a Fedora development system, install the native build dependencies:
 
@@ -165,8 +169,8 @@ make
 # Alternatively, with a manually maintained sibling checkout:
 # Iris xiri:
 cargo run --release --locked --features pcap,idle-pause,perfetto,jitv2
-# Older Iris main (or omit --features for the interpreter):
-cargo run --release --locked --features pcap,idle-pause,jitv2
+# Build and run the older IRIS main with its matching lockfile:
+make run IRIS_BRANCH=main
 ```
 
 Older `main` Odyssey revisions fail to compile with Iris's `perfetto` feature

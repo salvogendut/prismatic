@@ -80,10 +80,16 @@ impl ExtensionsSettings {
         media: &MediaSettings,
         network: &NetworkSettings,
     ) -> Result<(), String> {
+        #[cfg(iris_vino_device)]
+        if self.vino != Source::Off && hardware.profile != iris::config::MachineProfile::IndyIp24 {
+            return Err(
+                "VINO needs an Indy video input; disable the camera before changing model".into(),
+            );
+        }
         if !hardware.legacy_devices()
             && (self.vino != Source::Off || self.daynaport.is_some() || self.ultra64)
         {
-            return Err("VINO, DaynaPort and Ultra64 require an Indy/Indigo2 machine in Iris; disable them before changing model".into());
+            return Err("Disable optional camera, DaynaPort and Ultra64 devices before changing to this machine".into());
         }
         let params = self
             .dayna_config()
@@ -118,18 +124,26 @@ impl ExtensionsSettings {
     pub fn apply(&self, config: &mut MachineConfig) {
         let effective = self.effective();
         let this = &effective;
-        config.vino.source = match this.vino {
-            Source::Off => VinoSource::Off,
-            Source::Camera => VinoSource::Camera,
-            Source::Black => VinoSource::Black,
-            Source::TestPattern => VinoSource::TestPattern,
+        let vino = iris::config::VinoConfig {
+            source: match this.vino {
+                Source::Off => VinoSource::Off,
+                Source::Camera => VinoSource::Camera,
+                Source::Black => VinoSource::Black,
+                Source::TestPattern => VinoSource::TestPattern,
+            },
+            standard: if this.pal {
+                VinoStandard::Pal
+            } else {
+                VinoStandard::Ntsc
+            },
+            camera_index: this.camera_index,
         };
-        config.vino.standard = if this.pal {
-            VinoStandard::Pal
-        } else {
-            VinoStandard::Ntsc
-        };
-        config.vino.camera_index = this.camera_index;
+        #[cfg(iris_vino_device)]
+        config.set_vino(vino);
+        #[cfg(not(iris_vino_device))]
+        {
+            config.vino = vino;
+        }
         config.ultra64.enabled = this.ultra64;
     }
     pub fn attach(
@@ -267,6 +281,26 @@ impl Field {
 mod tests {
     use super::*;
     use iris::config::MachineProfile;
+    #[cfg(all(iris_vino_device, iris_devices))]
+    #[test]
+    fn camera_source_and_standard_reach_the_indy_video_input() {
+        let mut settings = ExtensionsSettings {
+            vino: Source::Camera,
+            camera_index: 2,
+            pal: true,
+            ..Default::default()
+        };
+        let mut config = MachineConfig::default();
+        settings.apply(&mut config);
+        let vino = config.vino();
+        assert_eq!(vino.source, VinoSource::Camera);
+        assert_eq!(vino.standard, VinoStandard::Pal);
+        assert_eq!(vino.camera_index, 2);
+        settings.vino = Source::Off;
+        settings.apply(&mut config);
+        assert_eq!(config.vino().source, VinoSource::Off);
+    }
+
     #[test]
     fn device_conflicts_and_subnets_are_validated_without_side_effects() {
         let hardware = MachineSettings::default();

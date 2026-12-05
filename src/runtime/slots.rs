@@ -127,9 +127,15 @@ impl RuntimeSettings {
                     write_cache,
                     ..Default::default()
                 };
+                #[cfg(iris_loop_slot_path)]
+                let slot = iris::slot_path::MachineSlotPath::root()
+                    .loop_id(id)
+                    .to_string();
+                #[cfg(not(iris_loop_slot_path))]
+                let slot = format!("l{id}");
                 cfg.devices.push(device(
                     DeviceModel::Scsi(disk),
-                    Some(format!("{card}/l{id}")),
+                    Some(format!("{card}/{slot}")),
                     None,
                 ));
             }

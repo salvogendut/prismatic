@@ -112,8 +112,9 @@ graphics memory; V8/V12 have 128 MB. Iris presents the newer Crossbow revision
 for V10/V12. The bundled PROM 4.9 meets all four cards' firmware requirement.
 Existing persistent flash can retain an older PROM; V6/V8 require 4.0 or later,
 and V10/V12 require 4.5 or later. The guest OS also needs an Odyssey driver.
-The current core models one 1280x1024 display; this selector does not enable
-DCD or dual-head VPro. VPro machine snapshots remain unsupported by Iris.
+Prismatic presents one VPro head. Its checkpoint support currently covers
+single-head Newport configurations on Indy and Indigo2 IP22.
+[Checkpoint requirements](extensions.md#experimental-checkpoints)
 
 All models offer ANSI, ISO and JIS keyboard layouts. Graphics choices and
 Octane CPU count are in **Extensions**, under Tinker. Newport is the default

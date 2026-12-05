@@ -296,16 +296,10 @@ pub fn machine_config(
     } else {
         CacheModel::Shadow
     };
-    config.graphics.resolution = if hardware.newport() {
-        advanced.resolution
-    } else {
-        iris::dev::ng1::vc2_timings::NewportResolution::Guest
-    };
-    config.graphics.board = hardware.graphics_board();
+    crate::graphics::configure(&mut config, hardware, advanced.resolution, state_dir)?;
     if hardware.profile == MachineProfile::OctaneIp30 {
         config.octane.flash = Some(path("flash.bin")?);
     }
-    config.graphics.heads = hardware.heads;
     hardware.apply_platform(&mut config, state_dir)?;
     if !hardware.fibre_only() {
         media.apply_scsi(&mut config);
@@ -439,7 +433,13 @@ impl Emulator {
         let audio = Arc::new(crate::audio::Inbox::default());
         #[cfg(iris_audio)]
         {
-            if config.audio.file.is_none() {
+            #[cfg(iris_audio_device)]
+            let use_sdl = config.audio_output().is_some_and(|output| {
+                output.file.is_none() && output.host != iris::config::AudioHost::Null
+            });
+            #[cfg(not(iris_audio_device))]
+            let use_sdl = config.audio.file.is_none();
+            if use_sdl {
                 config.audio.output = Some(audio.clone());
             }
         }
@@ -495,7 +495,9 @@ impl Emulator {
                     let mut install_server = if network.mode == crate::network::NetMode::Stream && network.installation.enabled() {
                         worker_status.lock().unwrap().runtime = "Checking installation media and starting server...".into();
                         let server = crate::installation::Server::start(&network.installation, &worker_stop)?;
-                        #[cfg(iris_stream_network)]
+                        #[cfg(iris_net_device)]
+                        config.set_net(iris::config::NetMode::Stream, Some(server.endpoint()));
+                        #[cfg(all(iris_stream_network, not(iris_net_device)))]
                         { config.network.stream = Some(server.endpoint().into()); }
                         Some(server)
                     } else { None };
@@ -575,10 +577,11 @@ impl Emulator {
                             return Err("Iris did not create the selected graphics display".into());
                         }
                         if hardware.heads == 2 && !hardware.headless {
-                            let second = owned
-                                .machine
-                                .get_display_head1()
-                                .ok_or("Iris did not create the second Newport display")?;
+                            #[cfg(iris_display_index)]
+                            let second = owned.machine.display(1);
+                            #[cfg(not(iris_display_index))]
+                            let second = owned.machine.get_display_head1();
+                            let second = second.ok_or("Iris did not create the second Newport display")?;
                             *second.renderer_slot().lock() = Some(Box::new(CaptureRenderer::new(
                                 worker_frames,
                                 worker_activity.clone(),
@@ -863,7 +866,7 @@ mod tests {
             )
             .unwrap_or_else(|e| panic!("{}: {e}", profile.label()));
             assert!(config.headless);
-            assert_eq!(config.graphics_board(), GraphicsBoard::None);
+            assert!(crate::graphics::selection(&config).is_none());
         }
     }
 
@@ -1997,7 +2000,10 @@ mod tests {
             &Default::default(),
         )
         .unwrap();
-        assert_eq!(defaults.graphics.resolution, NewportResolution::Guest);
+        assert_eq!(
+            crate::graphics::resolution(&defaults),
+            NewportResolution::Guest
+        );
         assert_eq!(defaults.machine.cache, CacheModel::Auto);
         assert!(defaults.rtc_offset.is_zero());
         assert!(defaults.scsi_deferred_int);
@@ -2018,7 +2024,7 @@ mod tests {
             &Default::default(),
         )
         .unwrap();
-        assert_eq!(cfg.graphics.resolution, advanced.resolution);
+        assert_eq!(crate::graphics::resolution(&cfg), advanced.resolution);
         assert_eq!(cfg.machine.cache, advanced.cache);
         assert_eq!(cfg.rtc_offset.years, -20);
         assert!(!cfg.scsi_deferred_int);
@@ -2090,7 +2096,12 @@ mod tests {
             directory.path().join("nvram.bin").to_str().unwrap()
         );
         assert_eq!(config.machine.profile, MachineProfile::IndyIp24);
-        assert_eq!(config.graphics.board, Some(GraphicsBoard::Newport));
+        assert_eq!(
+            crate::graphics::selection(&config),
+            Some(crate::graphics::GraphicsChoice::Board(
+                GraphicsBoard::Newport
+            ))
+        );
         assert!(!config.headless);
         assert_eq!(config.no_audio, !crate::compat::AUDIO);
         assert_eq!(config.monitor_port, Some(0));
@@ -2242,8 +2253,11 @@ mod tests {
                     &Default::default(),
                 )
                 .unwrap();
-                assert_eq!(config.graphics.board, Some(board));
-                assert_eq!(config.graphics.heads, hardware.heads);
+                assert_eq!(
+                    crate::graphics::selection(&config),
+                    (!hardware.serial_only()).then_some(board)
+                );
+                assert_eq!(crate::graphics::heads(&config), hardware.heads);
                 #[cfg(iris_cpu_parts)]
                 assert_eq!(config.machine.cpus(), hardware.cpus);
                 #[cfg(not(iris_cpu_parts))]
@@ -2461,7 +2475,7 @@ mod tests {
                     assert_eq!(config.machine.cpu, cpu.iris().unwrap());
                     if !hardware.newport() {
                         assert_eq!(
-                            config.graphics.resolution,
+                            crate::graphics::resolution(&config),
                             iris::dev::ng1::vc2_timings::NewportResolution::Guest
                         );
                         assert_eq!(config.machine.cache, CacheModel::Shadow);
@@ -2470,7 +2484,12 @@ mod tests {
                         profile,
                         MachineProfile::Indigo2Ip28 | MachineProfile::OctaneIp30
                     ) {
-                        assert_eq!(config.graphics.board, Some(GraphicsBoard::SolidImpact));
+                        assert_eq!(
+                            crate::graphics::selection(&config),
+                            Some(crate::graphics::GraphicsChoice::Board(
+                                GraphicsBoard::SolidImpact
+                            ))
+                        );
                     }
                     assert_eq!(
                         config.octane.flash.is_some(),

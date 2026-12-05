@@ -15,7 +15,7 @@ import tempfile
 import tomllib
 import instigator
 
-from build import BuildError, ROOT, DEFAULT_REPO, DEFAULT_BRANCH, build_lock, execute, git, write_generated
+from build import BuildError, ROOT, DEFAULT_REPO, DEFAULT_BRANCH, build_lock, core_lock, execute, git, write_generated
 
 APP_ID = 'io.github.salvogendut.Prismatic'
 FEATURES = 'pcap,idle-pause,jitv2'
@@ -106,9 +106,9 @@ def prepare(repository, branch, version, jobs):
     for source in manifest['modules'][0]['sources']:
         if not toolchain.startswith('nightly-') or f'/dist/{toolchain[8:]}/' not in source['url']:
             raise BuildError('Update the checksum-pinned Flatpak Rust archives to match rust-toolchain.toml')
-    lock = tomllib.loads((ROOT / 'Cargo.lock').read_text())
-    sources = crate_sources(lock)
     revision = resolve_iris(repository, branch)
+    lockfile = core_lock(ROOT, revision)
+    sources = crate_sources(tomllib.loads(lockfile.read_text()))
     frontend = tomllib.loads((ROOT / 'Cargo.toml').read_text())
     version = version or frontend['package']['version']
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.+_-]*', version):
@@ -125,7 +125,7 @@ def prepare(repository, branch, version, jobs):
         'rust_toolchain': toolchain, 'features': FEATURES,
         'runtime': manifest['runtime'], 'runtime_version': manifest['runtime-version'],
         'architecture': 'x86_64',
-        'cargo_lock_sha256': hashlib.sha256((ROOT / 'Cargo.lock').read_bytes()).hexdigest(),
+        'cargo_lock_sha256': hashlib.sha256(lockfile.read_bytes()).hexdigest(),
     }
     helper_info, helper_module = prepare_instigator()
     info.update(helper_info)
@@ -138,9 +138,10 @@ def prepare(repository, branch, version, jobs):
     with tempfile.TemporaryDirectory(prefix='.source-', dir=OUTPUT) as temporary:
         staged = Path(temporary) / 'prismatic'
         staged.mkdir()
-        for name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'build.rs', 'README.md', 'LICENSE'):
+        shutil.copyfile(lockfile, staged / 'Cargo.lock')
+        for name in ('Cargo.toml', 'rust-toolchain.toml', 'build.rs', 'README.md', 'LICENSE'):
             shutil.copyfile(ROOT / name, staged / name)
-        for name in ('src', 'assets', 'packaging/flatpak'):
+        for name in ('src', 'assets', 'third_party', 'packaging/flatpak'):
             shutil.copytree(ROOT / name, staged / name, ignore=shutil.ignore_patterns('__pycache__'))
         if destination.exists():
             shutil.rmtree(destination)

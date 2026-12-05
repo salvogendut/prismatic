@@ -32,6 +32,10 @@ settings active.
   IMPACT are selectable on IP22, IP28 and Octane. O2 keeps its integrated GBE.
   These alternate boards use Iris's current emulation; availability in the menu
   does not guarantee a particular guest OS or graphics workload works.
+- On Onyx2, select InfiniteReality2 or InfiniteReality2E and the number of
+  raster managers. The saved choices `ir2:2rm` and `ir2e:2rm` select two
+  raster managers on a single board. Select **None** for a serial-only machine.
+  Each label keeps its own graphics pipe flash in `graphics-flash.bin`.
 - Octane offers one or two R10000, R12000 or R14000 CPUs in General. Default
   nominal clocks are 195, 300 and 600 MHz respectively; R12000/R14000 have
   2 MB secondary caches. These are functional models; pipeline timing is not

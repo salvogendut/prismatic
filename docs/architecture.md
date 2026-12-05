@@ -13,7 +13,9 @@ branches, and local/divergent commits stop the operation before compilation.
 Failed clones stay in temporary directories and are removed. A process lock
 serializes helper invocations; the developer's `../iris` remains independent.
 
-Each cache has a generated frontend manifest and a copy of the root Cargo.lock,
+Each cache has a generated frontend manifest and a copy of the selected Cargo.lock.
+The current core uses the root lockfile and the qualified older core has a
+revision-specific lockfile in `packaging/core-locks/`. The workspace builds
 with symlinks to the current frontend sources, assets and build inputs. This
 preserves the manifest's `../iris` dependency and patched host libraries without
 rewriting the checked-in files. The explicit workspace isolates Cargo discovery.
@@ -177,15 +179,17 @@ slot paths when assembling a machine. The settings file keeps its existing
 layout. The SDL frontend reads CPU and network activity on the machine worker
 when the renderer receives an already-drawn status bar.
 
-The Odyssey integration incorporates Iris's existing `xiri` engine. Octane's
-selector uses the IMPACT and VPro enum variants shared by all three supported
-cores, without requiring the newer `GraphicsBoard::OCTANE` convenience constant. The existing `Workstation`
-display/renderer interface carries Odyssey frames without a special frontend
-rasterizer. Settings reject VPro on other profiles and reject a second head;
-per-label persistence and restart confirmation use the existing machinery.
-The core currently models one 1280x1024 Odyssey scanout and refuses VPro
-snapshots. Hardware mode limits, DCD and physical-board validation are outside
-this frontend integration.
+Prismatic translates each saved graphics choice when constructing the machine.
+On cores with graphics device entries, it sets the graphics board on the main
+slot, puts a second Newport at `gio0` when selected and supplies the same
+initial resolution to each head. O2 uses its integrated GBE. For Onyx,
+the InfiniteReality choice determines the model and raster-manager count.
+The pipe EEPROM lives in `graphics-flash.bin` in the machine's state directory.
+Older cores receive the corresponding graphics settings through their board fields.
+
+The worker installs a capture renderer for each selected display. On newer Iris
+cores it obtains the second head through `Workstation::display(1)`. The same
+capture and SDL rendering code displays Octane's IMPACT or VPro output.
 
 The root Cargo manifest depends directly on `../iris`, developed on `xiri`,
 preserving that fork's winit and block patches at the root where Cargo applies
@@ -928,6 +932,8 @@ DaynaPort/onboard subnets. DaynaPort attaches fallibly after normal media, throu
 HPC3's native backend; it inherits network services at boot, so any Network edit
 requires restart while it is configured. Media identifies its reserved target.
 
+On the current IRIS core VINO capture uses the Indy's video input. The saved
+source, camera index and video standard select the device attached at that port.
 The `xiri` core starts/stops VINO DMA with machine peripherals. Drop clears the
 VINO source and physical-memory back references, releasing the camera and breaking
 its ownership cycle. Linux capture uses a bounded V4L2 dequeue timeout and
@@ -999,8 +1005,10 @@ NVMe/FC are constructed by Iris's fallible device constructors. The optional
 frontend SCSI-bus interface enables activity wrappers and live tray/scratch
 operations on the newer machines. Without it, only their boot media is exposed.
 
-Platform serial injection covers L1 and Tezro C/D as well as A/B. It retains
-Iris's console CI fanout and logging and uses the same bounded, revocable host
+Platform serial injection covers L1 and Tezro C/D as well as A/B. On the
+current core, select L1, IOC4 A or IOC4 B for the Tezro's headless terminal
+and console log. Its internal C/D UARTs remain available under Connections.
+Prismatic retains Iris's console CI fanout and logging and uses the same bounded, revocable host
 transports as existing models. The fallback probes chosen TCP ports before core
 construction and reports them in Connection status. As with other core-owned
 listeners, another process can race the short probe-to-bind interval.

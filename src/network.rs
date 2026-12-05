@@ -478,7 +478,7 @@ impl NetworkSettings {
     }
     pub fn apply(&self, config: &mut MachineConfig) -> Result<(), String> {
         self.validate_runtime(config.machine.profile)?;
-        config.network.mode = match self.mode {
+        let mode = match self.mode {
             NetMode::Nat => iris::config::NetMode::Nat,
             NetMode::Pcap => iris::config::NetMode::Pcap,
             NetMode::Off => iris::config::NetMode::Off,
@@ -490,26 +490,43 @@ impl NetworkSettings {
             }
         };
         #[cfg(iris_stream_network)]
+        let stream = if self.mode == NetMode::Stream && self.installation.enabled() {
+            // The installation server chooses its real socket on the worker.
+            Some("tcp:127.0.0.1:1")
+        } else {
+            self.stream
+                .as_deref()
+                .filter(|_| self.mode == NetMode::Stream)
+        };
+        #[cfg(iris_net_device)]
         {
-            config.network.stream = if self.mode == NetMode::Stream {
-                // Replaced by the worker's private socket before constructing Iris.
-                Some(if self.installation.enabled() {
-                    "tcp:127.0.0.1:1".into()
-                } else {
-                    self.stream.clone().unwrap()
-                })
+            let endpoint = if self.mode == NetMode::Pcap {
+                self.pcap_interface.as_deref()
             } else {
-                None
+                stream
             };
+            config.set_net_end(iris::config::NetDevice::of(
+                mode,
+                endpoint,
+                self.mac.clone(),
+            ));
         }
-        config.network.mac = self.mac.clone();
+        #[cfg(not(iris_net_device))]
+        {
+            config.network.mode = mode;
+            config.network.mac = self.mac.clone();
+            config.network.pcap_interface = self.pcap_interface.clone();
+            #[cfg(iris_stream_network)]
+            {
+                config.network.stream = stream.map(str::to_owned);
+            }
+        }
         config.network.rsh_dir = if self.mode == NetMode::Nat {
             self.rsh_dir.clone()
         } else {
             None
         };
         config.nat_subnet = Some(self.nat_subnet.clone());
-        config.network.pcap_interface = self.pcap_interface.clone();
         config.network.nfs_pcap_ip = self.nfs_pcap_ip;
         config.nfs = if !matches!(self.mode, NetMode::Nat | NetMode::Pcap) {
             None
@@ -864,7 +881,7 @@ mod tests {
             assert!(config.network.rsh_dir.is_none());
             assert!(config.port_forward.is_empty());
             #[cfg(iris_stream_network)]
-            assert_eq!(config.network.stream, net.stream);
+            assert_eq!(config.network().stream, net.stream);
         } else {
             assert!(result.unwrap_err().contains("unavailable"));
         }
@@ -1115,7 +1132,7 @@ mod tests {
         network.nfs_pcap_ip = Some(Ipv4Addr::new(192, 168, 5, 77));
         if cfg!(feature = "pcap") {
             network.apply(&mut config).unwrap();
-            assert_eq!(config.network.mode, iris::config::NetMode::Pcap);
+            assert_eq!(config.network().mode, iris::config::NetMode::Pcap);
             assert!(config.nfs.is_some());
             assert!(config.network.tftp_dir.is_none());
             assert!(config.port_forward.is_empty());

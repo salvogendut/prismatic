@@ -58,7 +58,10 @@ impl MachineSettings {
     pub fn node_count(&self) -> u8 {
         #[cfg(iris_modern_models)]
         if self.profile == MachineProfile::Onyx3000Ip35 {
-            return if self.graphics_board() == Some(iris::config::GraphicsBoard::V12) {
+            return if self.graphics_board()
+                == Some(crate::graphics::GraphicsChoice::Board(
+                    iris::config::GraphicsBoard::V12,
+                )) {
                 2
             } else {
                 1
@@ -74,6 +77,12 @@ impl MachineSettings {
     pub fn platform_serial_lines(&self) -> usize {
         #[cfg(iris_modern_models)]
         return match self.profile {
+            // The Tezro exposes the two internal IOC4 UARTs only via injected transports.
+            MachineProfile::TezroIp53
+                if cfg!(iris_serial_devices) && !cfg!(iris_platform_serial) =>
+            {
+                1
+            }
             MachineProfile::TezroIp53 => 3,
             MachineProfile::FuelIp34
             | MachineProfile::Origin3200Ip35
@@ -131,7 +140,7 @@ impl MachineSettings {
         }
         #[cfg(iris_modern_models)]
         {
-            self.graphics_board() == Some(iris::config::GraphicsBoard::None)
+            self.graphics_board() == Some(crate::graphics::GraphicsChoice::Serial)
         }
         #[cfg(not(iris_modern_models))]
         {
@@ -154,7 +163,10 @@ impl MachineSettings {
                     .ok_or_else(|| "State paths must be UTF-8".to_string())
             };
             config.banks_set = true;
-            config.graphics.flash = Some(path("graphics-flash.bin")?);
+            #[cfg(not(iris_board_devices))]
+            {
+                config.graphics.flash = Some(path("graphics-flash.bin")?);
+            }
             match self.profile {
                 MachineProfile::Origin200Ip29
                 | MachineProfile::Origin2000Ip27
@@ -175,8 +187,11 @@ impl MachineSettings {
                 MachineProfile::TezroIp53 => {
                     config.tezro.flash = Some(path("flash.bin")?);
                     config.tezro.l1_port = Some(0);
-                    config.tezro.serial_port_c = Some(0);
-                    config.tezro.serial_port_d = Some(0);
+                    #[cfg(not(iris_serial_devices))]
+                    {
+                        config.tezro.serial_port_c = Some(0);
+                        config.tezro.serial_port_d = Some(0);
+                    }
                 }
                 MachineProfile::Origin3200Ip35 => {
                     config.origin3200.flash = Some(path("flash.bin")?);
