@@ -99,6 +99,26 @@ hardware listing: the test checks routing and capture state but does not read
 PROM text. Omit `SDL_VIDEODRIVER` and `SDL_RENDER_DRIVER` to exercise the native
 desktop window; leave it focused while the scripted test runs.
 
+The `hinv` command goes through the host clipboard and **Ctrl+Shift+V**. The
+smoke test restores its previous clipboard text on completion or early exit,
+unless another application changed it meanwhile. Run with the dummy video
+driver for an isolated clipboard. For a focused SDL/keyboard check:
+
+```sh
+SDL_VIDEODRIVER=dummy cargo test --locked graphical_clipboard_text_reaches_the_iris_keyboard -- --ignored
+```
+
+Graphical-paste tests cover atomic rejection of unsupported/oversized text,
+CR/LF normalization, paced delivery after slow frames, balanced modifiers,
+second-paste rejection and cancellation on release, clicks and machine changes.
+The keyboard-shape regression compares ANSI, ISO and JIS paste in scan sets
+1, 2 and 3, including backslash/pipe with synthetic US-key support, and confirms
+normal physical typing retains its configured mapping. The real SDL clipboard
+test uses ISO. For a desktop check, use a US guest keymap with Caps Lock off,
+paste mixed-case ASCII and punctuation into a terminal, then cancel a longer paste with
+Ctrl+Enter or F9 and confirm typing remains usable. Serial clipboard behavior
+is tested separately.
+
 `--settings-smoke-test` exercises the actual General menu: change RAM, cancel
 restart, discard the draft, then save and confirm a change from a 64 MB Indy to
 a 128 MB Indigo2. After restart it runs the input smoke script and checks saved
@@ -279,3 +299,17 @@ On a desktop, also check selection and Ctrl+Shift+C/V, Copy command, scrollbar
 and wheel navigation, F9 draft/discard, focus loss, pause/resume and F2 label
 changes. Connect minicom through the displayed PTY alias and verify both consoles
 receive output. Reset creates a fresh endpoint; reconnect minicom afterward.
+
+## Status indicators
+
+The activity tests cover independent TX/RX pulses and expiry, non-overlapping
+CPU/storage bits, native storage bus routing, counter resets and neutral timer
+health before programming or while paused. IRIS's `status::telemetry_tests`
+checks both frontend/native-bar sampling orders and headless polling.
+
+For a manual check, release input capture with Ctrl+Enter and hover each bottom
+lamp. Guest network traffic should flash yellow on NET's left (TX), green on
+its right (RX), or both. Play guest audio and read/write a disk to check AUD
+and storage. Enable Tinker for JIT/GFX details. Pause and confirm the CPU timer
+bands are neutral. Check a many-CPU label and multiple SCSI targets: every CPU
+must remain visible, storage may group, and GIF recording text must not overlap.

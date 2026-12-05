@@ -8,7 +8,13 @@ use std::{
 };
 
 pub const MAX_CPUS: usize = 16;
-pub const NET: u128 = 1 << MAX_CPUS;
+pub const NET_TX: u128 = 1 << MAX_CPUS;
+// Disk events occupy bits 17..=76. Keep new signals above that range.
+pub const NET_RX: u128 = 1 << 77;
+pub const AUDIO: u128 = 1 << 78;
+pub const EXT_READ: u128 = 1 << 79;
+pub const EXT_WRITE: u128 = 1 << 80;
+pub const JIT_FLUSH: u128 = 1 << 81;
 pub fn cpu(index: usize) -> u128 {
     if index < MAX_CPUS { 1 << index } else { 0 }
 }
@@ -100,7 +106,8 @@ mod tests {
 
     #[test]
     fn all_thirty_targets_have_distinct_read_and_write_lamps() {
-        let mut bits = (0..MAX_CPUS).fold(NET, |bits, i| bits | cpu(i));
+        let extras = NET_TX | NET_RX | AUDIO | EXT_READ | EXT_WRITE | JIT_FLUSH;
+        let mut bits = (0..MAX_CPUS).fold(extras, |bits, i| bits | cpu(i));
         for controller in 0..2 {
             for id in 1..=15 {
                 let slot = controller * 16 + id;
@@ -113,7 +120,7 @@ mod tests {
         let mut leds = Leds::default();
         leds.update(bits, Instant::now());
         assert_eq!(leds.lit, bits);
-        assert_eq!(bits.count_ones(), (MAX_CPUS + 61) as u32);
+        assert_eq!(bits.count_ones(), (MAX_CPUS + 66) as u32);
         let activity = Activity::default();
         activity.signal(bits);
         assert_eq!(activity.take(), bits);

@@ -54,6 +54,8 @@ relative to the launching directory; menu Save makes overrides persistent.
 
 ## Terminal input, history and clipboard
 
+For a graphical desktop or PROM console, see [graphical clipboard paste](usage.md#clipboard-paste).
+
 Click the terminal or press **Ctrl+Enter** to focus keyboard input. The mouse
 stays free. Printable text uses SDL text input and the host keyboard layout;
 Enter, Backspace, arrows, editing keys and control characters are sent as

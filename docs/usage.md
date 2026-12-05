@@ -4,6 +4,7 @@
 
 - [First launch](#first-launch)
 - [Controls](#controls)
+- [Clipboard paste](#clipboard-paste)
 - [Screenshots and GIF capture](#screenshots-and-gif-capture)
 - [Guest audio](#guest-audio)
 
@@ -21,8 +22,9 @@ scanlines, filtering and saved desktop preferences. SDL keyboard and relative
 mouse input now reach the guest through Iris's PS/2 controller.
 
 **F9 > Media** attaches hard disks and CD-ROMs; bottom LEDs show machine, CPU,
-network and disk activity, with a separate white LED for each CPU (`CPU0`,
-and `CPU1` on dual-CPU Octane). **Guest audio plays through SDL3**, with saved mute
+network TX/RX (yellow/green halves), audio and disk activity, with a separate
+white LED for each CPU. Hover a lamp for rates and details.
+**Guest audio plays through SDL3**, with saved mute
 and volume controls in General. Screenshots play the shared Happy Years shutter
 sound independently. With fresh NVRAM and
 no disk, the PROM normally displays "Unable to boot; press any key to continue".
@@ -37,6 +39,7 @@ and terminal; confirmed quit stops the worker and saves the machine's NVRAM befo
 | --- | --- |
 | Click guest display | Capture keyboard and mouse; the capture click is consumed |
 | Ctrl+Enter | Release input and return the pointer to the desktop |
+| Ctrl+Shift+V | Paste host text into the captured guest; Ctrl+Enter cancels pending text |
 | Ctrl+P | Boot the selected machine; pause or resume an existing session |
 | F2 | Cycle saved machine labels; a running session requires confirmation before switching |
 | Ctrl+Plus / Ctrl+Minus | Increase / decrease window scale by 25%; also accepts Ctrl+= and keypad +/− |
@@ -74,8 +77,9 @@ Keyboard input follows **physical key positions**, preserving left/right
 modifiers and the numeric keypad. General > Keyboard selects Iris's physical
 keyboard type (default: ANSI). `--keyboard ansi|iso|jis` overrides the saved
 choice for the session; saving options also persists that choice. Use ISO for
-a European keyboard. Character layout is determined by the guest. Text paste and IME
-input are not implemented. Left, middle and right mouse buttons are forwarded;
+a European keyboard. Character layout is determined by the guest. Graphical
+clipboard paste uses the US mapping described below; IME input is not implemented.
+Left, middle and right mouse buttons are forwarded;
 wheel and extra buttons work when the guest enables the corresponding PS/2
 mouse protocol.
 
@@ -83,6 +87,35 @@ Enable **General > Tinker** to expose Advanced, Network and Extensions.
 Advanced includes Iris core options, filtering, debug output and GIF capture
 settings; Extensions selects graphics hardware, CPU count, storage services,
 optional devices and experimental checkpoints.
+
+## Clipboard paste
+
+Copy text on the host, click the running guest display to capture input, focus
+the destination application or terminal inside the guest, and press
+**Ctrl+Shift+V**. Prismatic types the text through Iris's emulated keyboard.
+This also works in the graphical PROM command monitor. The guest application
+receives ordinary keystrokes; newlines act as Enter and can submit commands.
+
+Use a **US keyboard map inside the guest** and **Caps Lock off**. The physical
+keyboard setting in General can remain **ANSI, ISO or JIS**; paste uses synthetic
+US keys without changing normal typing. This works in the graphical PROM too.
+Printable ASCII, tabs and CR/LF newlines are supported, up to **4 KiB** per paste.
+Unsupported characters, control codes and oversized pastes are rejected before
+any text is typed. The host keyboard layout does not affect the clipboard text.
+
+Older IRIS cores without synthetic US-key support accept ordinary text with
+ISO/JIS, but reject a paste containing backslash (`\`) or pipe (`|`) before
+typing anything. Rebuild with the current `xiri` core for the full ASCII set.
+
+Text is sent gradually to keep the UI responsive and give the guest time to
+handle input. Ordinary typing is ignored during paste. **Ctrl+Enter**, a mouse
+click, opening options or a dialog, pausing, switching machines, resetting or
+losing window focus cancels the unsent text. Characters already sent remain
+in the guest. A second paste is refused until the first finishes or is cancelled.
+
+The [headless serial console](serial-console.md#terminal-input-history-and-clipboard)
+uses the same paste shortcut and supports UTF-8. Graphical guest-to-host copying
+and automatic clipboard synchronization are not implemented.
 Advanced groups its controls into **Core**, **Performance**, **Connections**,
 **Capture** and **Developer** sub-tabs. Extensions groups them into **Hardware**,
 **Storage**, **Devices** and **Checkpoints**. Network has **Connection** and

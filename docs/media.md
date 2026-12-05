@@ -140,8 +140,14 @@ compact top-left panel, sized to the current section; confirmations are centered
 | LED | Function | Active color |
 | --- | --- | --- |
 | RUN | Machine CPU running | Blue |
-| CPU | CPU activity | White |
-| NET | Network activity | Yellow |
+| CPU0, CPU1, … | Each CPU's instruction activity; small timer-rate band below | White; timer green within 10% of programmed rate, amber otherwise |
+| NET, left half | Guest network transmit (TX) | Yellow |
+| NET, right half | Guest network receive (RX) | Green |
+| AUD | Guest sound card activity, including muted playback | Violet |
+| SGI | Guest-controlled front-panel lights | Red / green |
+| EXT | Native expansion storage, including NVMe and Fibre Channel | Green reads / amber writes |
+| JIT (Tinker) | Code arena and compilation queue fill; cache flush | Violet gauges; amber border on flush |
+| GFX (Tinker) | Graphics command backlog at last presentation | Cyan |
 | HD1–HD7 | Hard-disk reads | Green |
 | CD1–CD7 | CD-ROM reads | Cyan |
 | XFR1–XFR7 | Scratch transfer disk | Green; amber on writes |
@@ -152,7 +158,20 @@ only for attached targets. Pulses remain visible briefly even when no new guest
 frame is drawn. Opening an overlay dims both bottom bands consistently.
 
 Each CPU LED follows its own cycle counter and goes idle independently when
-that processor stops executing.
+that processor stops executing. Release input capture with **Ctrl+Enter** and
+hover over a lamp to show details in the status hint band: per-CPU MIPS,
+measured and programmed timer rates, or diagnostic queue levels. Timer bands
+are neutral when paused or no timer rate is available, as during PROM startup;
+amber means a rate difference, not a diagnosed guest failure. The SGI panel
+lights are the guest's own state, independent of the blue RUN lamp.
+
+TX and RX pulse independently and may light together. Activity is sampled on
+the machine worker, including in headless mode. On older IRIS cores without
+the telemetry API, supported lamps keep working; unavailable RX is grey and
+its hover hint explains why. Optional audio, panel, native-storage and
+Tinker diagnostic lamps appear only when their data is available. JIT gauges
+are process-wide; GFX is the last presented board's backlog, not GPU usage.
+No developer instrumentation is enabled for these indicators.
 
 When many targets would overfill the LED strip, storage lamps are grouped by
 controller and device type (for example `HD1:*`). They still show actual reads

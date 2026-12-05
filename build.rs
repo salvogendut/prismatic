@@ -118,6 +118,14 @@ fn main() {
             "pub fibre_channel: Option<FibreChannelConfig>",
         ),
         ("cpu_counters", "workstation.rs", "fn cpu_counters(&self)"),
+        ("us_keyboard", "dev/ps2.rs", "pub fn push_kb_us("),
+        (
+            "activity_status",
+            "workstation.rs",
+            "fn activity_status(&self)",
+        ),
+        ("disk_activity", "workstation.rs", "fn disk_activity(&self)"),
+        ("audio_frames", "workstation.rs", "fn audio_frames(&self)"),
         (
             "frontend_bus",
             "workstation.rs",

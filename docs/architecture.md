@@ -149,7 +149,7 @@ including when the hints are hidden.
 | `build.rs`, `src/compat.rs` | Source API detection, compatibility adapters and runtime capability report |
 | `src/main.rs` | CLI, SDL lifecycle, events, texture uploads, asynchronous shutdown, smoke runs |
 | `src/emulator.rs` | Validated Iris configuration and media attachment, worker ownership, bundled firmware, frame capture, latest-frame slot, machine status |
-| `src/input.rs` | Host/modal key routing, physical scancode mapping, held guest input, PS/2 delivery |
+| `src/input.rs`, `src/input/paste.rs` | Host/modal key routing, physical scancode mapping, held guest input, bounded clipboard typing and Iris keyboard delivery |
 | `src/smoke.rs` | Scripted SDL input and General/Media/Advanced menu and restart smoke tests |
 | `src/overlay.rs` | Draft settings, navigation, modal choices and effects |
 | `src/expert.rs` | Advanced topics, validated performance/connection/developer settings, owned GDB/VNC and boot tracing |
@@ -670,7 +670,15 @@ packet-sized steps. Screen-down-positive Y is passed to Iris, which performs
 the PS/2 inversion. Vertical wheel input retains fractional steps and respects
 SDL's flipped direction flag. The core controls mouse protocol negotiation and
 queue coalescing; scrolling/extra buttons require guest support. Horizontal
-scroll, text paste and IME composition remain outside this milestone.
+scroll and IME composition remain outside this milestone.
+
+Ctrl+Shift+V validates and queues up to 4 KiB of ASCII clipboard text, then sends
+paced US-keymap taps through Iris. `push_kb_us`, when exposed by the core,
+separates synthetic keys from the configured physical ANSI/ISO/JIS shape. This
+keeps backslash/pipe correct in set 3 without temporarily changing the device's
+layout. Older cores use ordinary key injection and reject only shape-sensitive
+backslash/pipe pastes on ISO/JIS. Shortcut modifiers are released first; capture
+release, pause, overlays, focus loss and machine changes cancel queued text.
 
 ## Settings and verification
 
@@ -1035,3 +1043,20 @@ physical-device changes. They omit optional graphics, disconnect PS/2 devices
 while retaining controller commands, and leave USB input ports empty. Integrated
 O2 graphics remains part of the machine. `build.rs` detects the API from source;
 older core builds disable the controls without discarding their saved values.
+
+## Status telemetry
+
+The machine worker samples IRIS activity and publishes a bounded latest status;
+SDL never reads device counters. Network TX/RX use independent epochs from
+`Workstation::activity_status().telemetry()`, not the guest-IP routing counter.
+IRIS shares observed heartbeat events with its native bar, so either renderer
+can sample first without consuming the other's lights. Persistent panel bits
+remain guest-controlled. The hook works without a display and does not clear
+developer fetch counters or wait for a rate window.
+
+CPU rates are shared with IRIS's timer sampler. Native disk/audio counters are
+compared between samples, with the first sample establishing a baseline. Media
+callbacks still provide storage activity on older APIs. Extra native storage
+buses share EXT; JIT and graphics queue data is shown only with Tinker enabled.
+`build.rs` detects these optional APIs from source. Cores without telemetry
+retain their older indicators and mark unsupported RX grey.
