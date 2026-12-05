@@ -84,6 +84,7 @@ Cargo builds, optional features and `main` compatibility.
 | Key | Action |
 | --- | --- |
 | Click guest display / Ctrl+Enter | Capture / release keyboard and mouse |
+| Ctrl+Shift+V | Paste host text into the captured graphical guest or focused serial console; see [clipboard paste](docs/usage.md#clipboard-paste) |
 | Ctrl+P | Boot, pause or resume the selected machine |
 | F2 | Cycle saved machine labels |
 | F4 / F6 | Take a screenshot / start or stop GIF recording |

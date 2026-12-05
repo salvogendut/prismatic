@@ -17,6 +17,18 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct InputSmoke {
     step: usize,
+    clipboard: Option<ClipboardRestore>,
+}
+
+// Restore the host clipboard on success, error or early exit, unless someone
+// replaced our fixture while the smoke test was running.
+struct ClipboardRestore(sdl3::clipboard::ClipboardUtil, String);
+impl Drop for ClipboardRestore {
+    fn drop(&mut self) {
+        if self.0.clipboard_text().is_ok_and(|text| text == "hinv\n") {
+            let _ = self.0.set_clipboard_text(&self.1);
+        }
+    }
 }
 
 pub struct SettingsSmokeState<'a> {
@@ -237,12 +249,21 @@ impl InputSmoke {
                 tap(S::Return, Mod::NOMOD)?;
             }
             4 => {
-                // Enter Command Monitor, then query the emulated hardware.
-                for scan in [S::H, S::I, S::N, S::V, S::Return] {
-                    tap(scan, Mod::NOMOD)?;
-                }
+                // Query the PROM through the real host clipboard and shortcut.
+                let clipboard = window.subsystem().clipboard();
+                let previous = clipboard.clipboard_text().map_err(|e| e.to_string())?;
+                clipboard
+                    .set_clipboard_text("hinv\n")
+                    .map_err(|e| e.to_string())?;
+                self.clipboard = Some(ClipboardRestore(clipboard, previous));
+                key(S::LCtrl, true, Mod::LCTRLMOD)?;
+                key(S::LShift, true, Mod::LCTRLMOD | Mod::LSHIFTMOD)?;
+                tap(S::V, Mod::LCTRLMOD | Mod::LSHIFTMOD)?;
+                key(S::LShift, false, Mod::LCTRLMOD)?;
+                key(S::LCtrl, false, Mod::NOMOD)?;
             }
             5 => {
+                self.clipboard = None;
                 key(S::LCtrl, true, Mod::LCTRLMOD)?;
                 tap(S::Return, Mod::LCTRLMOD)?;
                 key(S::LCtrl, false, Mod::NOMOD)?;

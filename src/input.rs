@@ -1,11 +1,13 @@
 //! Physical host input and guest-held state, independent of window capture APIs.
+mod paste;
 use crate::overlay::Key;
+use iris::config::KeyboardLayout;
 use iris::dev::ps2::Ps2Controller;
 use sdl3::{
     keyboard::{Keycode, Mod, Scancode},
     mouse::MouseButton,
 };
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, sync::Arc, time::Instant};
 use winit::keyboard::KeyCode;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -17,6 +19,7 @@ pub enum KeyRoute {
     Screenshot,
     Gif,
     Pause,
+    Paste,
     WindowScale(bool),
     Release,
     Ignore,
@@ -60,6 +63,26 @@ pub fn route_key(
     modal: bool,
 ) -> KeyRoute {
     use Scancode as S;
+    if captured
+        && !modal
+        && scan == S::V
+        && modifiers.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD)
+        && modifiers.intersects(Mod::LSHIFTMOD | Mod::RSHIFTMOD)
+        && !modifiers.intersects(
+            Mod::LALTMOD
+                | Mod::RALTMOD
+                | Mod::LGUIMOD
+                | Mod::RGUIMOD
+                | Mod::MODEMOD
+                | Mod::LEVEL5MOD,
+        )
+    {
+        return if repeat {
+            KeyRoute::Ignore
+        } else {
+            KeyRoute::Paste
+        };
+    }
     if scan == S::P
         && modifiers.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD)
         && !modifiers.intersects(Mod::LALTMOD | Mod::RALTMOD | Mod::LGUIMOD | Mod::RGUIMOD)
@@ -144,6 +167,7 @@ pub struct GuestInput {
     buttons: u8,
     motion: (f32, f32),
     wheel: f32,
+    paste: Option<paste::Paste>,
 }
 
 impl GuestInput {
@@ -170,6 +194,7 @@ impl GuestInput {
     }
 
     pub fn release(&mut self) {
+        self.paste = None;
         if let Some(controller) = &self.controller {
             for scan in self.held.drain() {
                 if let Some(key) = physical_key(scan) {
@@ -188,7 +213,7 @@ impl GuestInput {
     }
 
     pub fn key(&mut self, scan: Scancode, pressed: bool, repeat: bool) {
-        if !self.captured {
+        if !self.captured || self.paste.is_some() {
             return;
         }
         let Some(key) = physical_key(scan) else {
@@ -212,10 +237,72 @@ impl GuestInput {
         }
     }
 
+    pub fn paste_clipboard(
+        &mut self,
+        clipboard: &sdl3::clipboard::ClipboardUtil,
+        keyboard: KeyboardLayout,
+        now: Instant,
+    ) -> Result<usize, String> {
+        self.start_paste(
+            &clipboard.clipboard_text().map_err(|e| e.to_string())?,
+            keyboard,
+            now,
+        )
+    }
+
+    fn start_paste(
+        &mut self,
+        text: &str,
+        keyboard: KeyboardLayout,
+        now: Instant,
+    ) -> Result<usize, String> {
+        if !self.captured || !self.available() {
+            return Err("Click the running guest display before pasting.".into());
+        }
+        if self.paste.is_some() {
+            return Err("A paste is already running; Ctrl+Enter cancels it.".into());
+        }
+        if keyboard != KeyboardLayout::Ansi {
+            return Err("Graphical paste requires an ANSI keyboard and a US guest keymap.".into());
+        }
+        let paste = paste::Paste::new(text, now)?;
+        let count = paste.remaining();
+        // Lift the shortcut's Ctrl/Shift (and any other held keys/buttons).
+        // Do not restore them later: their physical releases may arrive mid-paste.
+        self.release();
+        self.capture();
+        self.paste = Some(paste);
+        Ok(count)
+    }
+
+    /// Send at most one character per UI tick, with balanced modifiers. Returns
+    /// true only when the last character has been sent to the emulated keyboard.
+    pub fn tick_paste(&mut self, now: Instant) -> bool {
+        let (Some(paste), Some(controller)) = (&mut self.paste, &self.controller) else {
+            return false;
+        };
+        let Some((key, shifted)) = paste.next(now) else {
+            return false;
+        };
+        if shifted {
+            controller.push_kb(KeyCode::ShiftLeft, true);
+        }
+        controller.push_kb(key, true);
+        controller.push_kb(key, false);
+        if shifted {
+            controller.push_kb(KeyCode::ShiftLeft, false);
+        }
+        if paste.remaining() == 0 {
+            self.paste = None;
+            return true;
+        }
+        false
+    }
+
     /// Shift + a host-reserved function key sends one bare tap. Keep physical
     /// held state unchanged so releasing Shift before/after Fn stays balanced.
     pub fn function_tap(&self, scan: Scancode) {
-        if !self.captured {
+        if !self.captured || self.paste.is_some() {
             return;
         }
         let (Some(controller), Some(key)) = (&self.controller, physical_key(scan)) else {
@@ -253,6 +340,9 @@ impl GuestInput {
     pub fn button(&mut self, button: MouseButton, pressed: bool) {
         if !self.captured {
             return;
+        }
+        if pressed {
+            self.paste = None; // A click can change the destination text field.
         }
         let bit = match button {
             MouseButton::Left => 1,
@@ -528,6 +618,146 @@ mod tests {
         input.attach(Some(controller.clone()));
         input.capture();
         (input, controller)
+    }
+
+    #[test]
+    fn graphical_paste_shortcut_requires_capture_and_avoids_altgr_and_modals() {
+        let chord = Mod::LCTRLMOD | Mod::LSHIFTMOD;
+        assert_eq!(
+            route_key(Scancode::V, chord, false, true, false),
+            KeyRoute::Paste
+        );
+        assert_eq!(
+            route_key(
+                Scancode::V,
+                Mod::RCTRLMOD | Mod::RSHIFTMOD,
+                false,
+                true,
+                false
+            ),
+            KeyRoute::Paste
+        );
+        for (mods, repeat, captured, modal) in [
+            (chord, true, true, false),
+            (chord, false, false, false),
+            (chord, false, true, true),
+            (chord | Mod::RALTMOD, false, true, false),
+            (chord | Mod::LGUIMOD, false, true, false),
+            (Mod::LCTRLMOD, false, true, false),
+        ] {
+            assert_ne!(
+                route_key(Scancode::V, mods, repeat, captured, modal),
+                KeyRoute::Paste
+            );
+        }
+        assert_eq!(
+            route_key(Scancode::V, Mod::LCTRLMOD, false, true, false),
+            KeyRoute::Guest
+        );
+    }
+
+    #[test]
+    fn paste_lifts_shortcut_modifiers_and_keeps_each_character_balanced() {
+        let (mut input, ps2) = connected();
+        input.key(Scancode::LCtrl, true, false);
+        input.key(Scancode::LShift, true, false);
+        drain(&ps2, false);
+        let now = Instant::now();
+        assert_eq!(
+            input.start_paste("A!a", KeyboardLayout::Ansi, now).unwrap(),
+            3
+        );
+        assert!(input.captured);
+        assert!(input.held.is_empty());
+        let released = drain(&ps2, false);
+        assert!(released == [0xf0, 0x11, 0xf0, 0x12] || released == [0xf0, 0x12, 0xf0, 0x11]);
+        input.key(Scancode::LCtrl, false, false);
+        input.key(Scancode::LShift, false, false);
+        input.key(Scancode::Z, true, false); // Physical typing cannot interleave.
+        input.function_tap(Scancode::F9);
+        assert!(!input.tick_paste(now));
+        assert!(drain(&ps2, false).is_empty());
+        let later = now + std::time::Duration::from_secs(1);
+        assert!(!input.tick_paste(later));
+        assert_eq!(drain(&ps2, false), [0x12, 0x1c, 0xf0, 0x1c, 0xf0, 0x12]);
+        assert!(!input.tick_paste(later));
+        assert!(drain(&ps2, false).is_empty());
+        assert!(!input.tick_paste(later + std::time::Duration::from_secs(1)));
+        assert_eq!(drain(&ps2, false), [0x12, 0x16, 0xf0, 0x16, 0xf0, 0x12]);
+        assert!(input.tick_paste(later + std::time::Duration::from_secs(2)));
+        assert_eq!(drain(&ps2, false), [0x1c, 0xf0, 0x1c]);
+        input.key(Scancode::Z, false, false);
+        assert!(drain(&ps2, false).is_empty());
+    }
+
+    #[test]
+    fn invalid_or_second_paste_does_not_change_held_keys_or_pending_text() {
+        let (mut input, ps2) = connected();
+        let now = Instant::now();
+        input.key(Scancode::LCtrl, true, false);
+        drain(&ps2, false);
+        for (text, layout) in [
+            ("oké", KeyboardLayout::Ansi),
+            ("ok", KeyboardLayout::Iso),
+            ("ok", KeyboardLayout::Jis),
+        ] {
+            assert!(input.start_paste(text, layout, now).is_err());
+            assert!(input.held.contains(&Scancode::LCtrl));
+            assert!(drain(&ps2, false).is_empty());
+        }
+        input.start_paste("a", KeyboardLayout::Ansi, now).unwrap();
+        drain(&ps2, false);
+        assert!(input.start_paste("b", KeyboardLayout::Ansi, now).is_err());
+        assert!(input.tick_paste(now + std::time::Duration::from_secs(1)));
+        assert_eq!(drain(&ps2, false), [0x1c, 0xf0, 0x1c]);
+    }
+
+    #[test]
+    fn release_click_and_machine_changes_cancel_unsent_text() {
+        for cancel in 0..3 {
+            let (mut input, ps2) = connected();
+            let now = Instant::now();
+            input.start_paste("AA", KeyboardLayout::Ansi, now).unwrap();
+            input.tick_paste(now + std::time::Duration::from_secs(1));
+            drain(&ps2, false);
+            match cancel {
+                0 => input.release(),
+                1 => input.button(MouseButton::Left, true),
+                _ => input.attach(Some(connected().1)),
+            }
+            input.capture();
+            assert!(!input.tick_paste(now + std::time::Duration::from_secs(5)));
+            assert!(drain(&ps2, false).is_empty());
+            assert!(input.paste.is_none());
+            assert!(input.held.is_empty());
+        }
+        let (mut input, _) = connected();
+        input.release();
+        assert!(
+            input
+                .start_paste("a", KeyboardLayout::Ansi, Instant::now())
+                .is_err()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires SDL video; run separately with SDL_VIDEODRIVER=dummy"]
+    fn graphical_clipboard_text_reaches_the_iris_keyboard() {
+        let sdl = sdl3::init().unwrap();
+        let video = sdl.video().unwrap();
+        let clipboard = video.clipboard();
+        clipboard.set_clipboard_text("a\r\n").unwrap();
+        let (mut input, ps2) = connected();
+        let now = Instant::now();
+        assert_eq!(
+            input
+                .paste_clipboard(&clipboard, KeyboardLayout::Ansi, now)
+                .unwrap(),
+            2
+        );
+        assert!(!input.tick_paste(now + std::time::Duration::from_secs(1)));
+        assert!(input.tick_paste(now + std::time::Duration::from_secs(2)));
+        assert_eq!(drain(&ps2, false), [0x1c, 0xf0, 0x1c, 0x5a, 0xf0, 0x5a]);
     }
 
     #[test]

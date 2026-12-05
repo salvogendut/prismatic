@@ -149,7 +149,7 @@ including when the hints are hidden.
 | `build.rs`, `src/compat.rs` | Source API detection, compatibility adapters and runtime capability report |
 | `src/main.rs` | CLI, SDL lifecycle, events, texture uploads, asynchronous shutdown, smoke runs |
 | `src/emulator.rs` | Validated Iris configuration and media attachment, worker ownership, bundled firmware, frame capture, latest-frame slot, machine status |
-| `src/input.rs` | Host/modal key routing, physical scancode mapping, held guest input, PS/2 delivery |
+| `src/input.rs`, `src/input/paste.rs` | Host/modal key routing, physical scancode mapping, held guest input, bounded clipboard typing and Iris keyboard delivery |
 | `src/smoke.rs` | Scripted SDL input and General/Media/Advanced menu and restart smoke tests |
 | `src/overlay.rs` | Draft settings, navigation, modal choices and effects |
 | `src/expert.rs` | Advanced topics, validated performance/connection/developer settings, owned GDB/VNC and boot tracing |

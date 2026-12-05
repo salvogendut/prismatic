@@ -103,6 +103,8 @@ Usage: prismatic [--config PATH] [--machine-label LABEL] [--state-dir PATH]
                  [--screenshot PATH.bmp]
 
 Click display: capture input  Ctrl+Enter: release
+Ctrl+Shift+V: paste host text into captured graphics (ASCII, ANSI/US guest, Caps Lock off)
+Ctrl+Enter, pause, menus or focus loss cancel queued graphical paste.
 Ctrl+P Boot/pause/resume  F2 Next machine  F4 Screenshot  F5 Reset
 F6 Start/stop GIF  F9 Options  F11 Fullscreen  F12 Quit
 Shift+F2/F4/F5/F6/F9/F11/F12: send a bare guest function-key tap while captured
@@ -545,7 +547,6 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                     repeat,
                     ..
                 } => {
-                    let modal = overlay.session.is_some() || overlay.dialog.is_some();
                     let route = input::scale_shortcut(scan, keycode, keymod, repeat)
                         .unwrap_or_else(|| {
                             input::route_key(scan, keymod, repeat, guest.captured, modal)
@@ -564,6 +565,24 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                             None
                         }
                         KeyRoute::Ignore => None,
+                        KeyRoute::Paste => {
+                            let message = if status.phase == Phase::Running {
+                                match guest.paste_clipboard(
+                                    &video.clipboard(),
+                                    active.machine.keyboard,
+                                    Instant::now(),
+                                ) {
+                                    Ok(count) => {
+                                        format!("Pasting {count} characters; Ctrl+Enter cancels")
+                                    }
+                                    Err(error) => error,
+                                }
+                            } else {
+                                "Resume the machine before pasting.".into()
+                            };
+                            toast = Some((message, Instant::now()));
+                            None
+                        }
                         KeyRoute::Host(key) => Some(key),
                         KeyRoute::WindowScale(increase) => {
                             let scale = settings.window_scale.step(increase);
@@ -1153,6 +1172,20 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 guest_frame_received = true;
                 redraw = true;
             }
+        }
+        if stopping.is_some()
+            || status.phase != Phase::Running
+            || overlay.session.is_some()
+            || overlay.dialog.is_some()
+            || overlay.report.is_some()
+            || overlay.busy
+        {
+            if guest.captured {
+                release_input(&mut guest, &mouse, canvas.window());
+            }
+        } else if guest.tick_paste(Instant::now()) {
+            toast = Some(("Paste sent to guest keyboard".into(), Instant::now()));
+            redraw = true;
         }
         if let Err(error) = guest_audio.pump(
             &sdl,

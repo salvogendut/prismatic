@@ -99,6 +99,23 @@ hardware listing: the test checks routing and capture state but does not read
 PROM text. Omit `SDL_VIDEODRIVER` and `SDL_RENDER_DRIVER` to exercise the native
 desktop window; leave it focused while the scripted test runs.
 
+The `hinv` command goes through the host clipboard and **Ctrl+Shift+V**. The
+smoke test restores its previous clipboard text on completion or early exit,
+unless another application changed it meanwhile. Run with the dummy video
+driver for an isolated clipboard. For a focused SDL/keyboard check:
+
+```sh
+SDL_VIDEODRIVER=dummy cargo test --locked graphical_clipboard_text_reaches_the_iris_keyboard -- --ignored
+```
+
+Graphical-paste tests cover atomic rejection of unsupported/oversized text,
+CR/LF normalization, paced delivery after slow frames, balanced modifiers,
+second-paste rejection and cancellation on release, clicks and machine changes.
+For a desktop check, use an ANSI/US guest with Caps Lock off, paste mixed-case
+ASCII and punctuation into a terminal, then cancel a longer paste with
+Ctrl+Enter or F9 and confirm typing remains usable. Serial clipboard behavior
+is tested separately.
+
 `--settings-smoke-test` exercises the actual General menu: change RAM, cancel
 restart, discard the draft, then save and confirm a change from a 64 MB Indy to
 a 128 MB Indigo2. After restart it runs the input smoke script and checks saved
