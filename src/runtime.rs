@@ -844,6 +844,7 @@ mod tests {
         assert_eq!(audio.file.as_deref(), Some(Path::new("guest.wav")));
         assert_eq!((audio.prebuf_ms, audio.channels), (65, 6));
         assert_eq!(iris::dev::serial_dev::console(&c).unwrap(), Some(2));
+        #[cfg(iris_serial)]
         assert_eq!(crate::headless::channel(&c).unwrap(), 1);
         let retired = settings(&[("tezro.console", Value::Text("ioc4_c".into()))]);
         retired.validate().unwrap();

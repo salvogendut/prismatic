@@ -77,6 +77,12 @@ impl MachineSettings {
     pub fn platform_serial_lines(&self) -> usize {
         #[cfg(iris_modern_models)]
         return match self.profile {
+            // The Tezro exposes the two internal IOC4 UARTs only via injected transports.
+            MachineProfile::TezroIp53
+                if cfg!(iris_serial_devices) && !cfg!(iris_platform_serial) =>
+            {
+                1
+            }
             MachineProfile::TezroIp53 => 3,
             MachineProfile::FuelIp34
             | MachineProfile::Origin3200Ip35
