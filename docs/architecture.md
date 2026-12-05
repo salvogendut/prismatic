@@ -670,7 +670,15 @@ packet-sized steps. Screen-down-positive Y is passed to Iris, which performs
 the PS/2 inversion. Vertical wheel input retains fractional steps and respects
 SDL's flipped direction flag. The core controls mouse protocol negotiation and
 queue coalescing; scrolling/extra buttons require guest support. Horizontal
-scroll, text paste and IME composition remain outside this milestone.
+scroll and IME composition remain outside this milestone.
+
+Ctrl+Shift+V validates and queues up to 4 KiB of ASCII clipboard text, then sends
+paced US-keymap taps through Iris. `push_kb_us`, when exposed by the core,
+separates synthetic keys from the configured physical ANSI/ISO/JIS shape. This
+keeps backslash/pipe correct in set 3 without temporarily changing the device's
+layout. Older cores use ordinary key injection and reject only shape-sensitive
+backslash/pipe pastes on ISO/JIS. Shortcut modifiers are released first; capture
+release, pause, overlays, focus loss and machine changes cancel queued text.
 
 ## Settings and verification
 

@@ -104,7 +104,7 @@ Usage: prismatic [--config PATH] [--machine-label LABEL] [--state-dir PATH]
                  [--screenshot PATH.bmp]
 
 Click display: capture input  Ctrl+Enter: release
-Ctrl+Shift+V: paste host text into captured graphics (ASCII, ANSI/US guest, Caps Lock off)
+Ctrl+Shift+V: paste host text into captured graphics (ASCII, US guest keymap, Caps Lock off)
 Ctrl+Enter, pause, menus or focus loss cancel queued graphical paste.
 Ctrl+P Boot/pause/resume  F2 Next machine  F4 Screenshot  F5 Reset
 F6 Start/stop GIF  F9 Options  F11 Fullscreen  F12 Quit

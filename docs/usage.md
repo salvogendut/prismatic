@@ -96,11 +96,16 @@ the destination application or terminal inside the guest, and press
 This also works in the graphical PROM command monitor. The guest application
 receives ordinary keystrokes; newlines act as Enter and can submit commands.
 
-Use **General > Keyboard: ANSI**, a **US keyboard map inside the guest**, and
-**Caps Lock off**. Printable ASCII, tabs and CR/LF newlines are supported, up
-to **4 KiB** per paste. Unsupported characters, control codes, other keyboard
-types and oversized pastes are rejected before any text is typed. The host
-keyboard layout does not affect the clipboard text.
+Use a **US keyboard map inside the guest** and **Caps Lock off**. The physical
+keyboard setting in General can remain **ANSI, ISO or JIS**; paste uses synthetic
+US keys without changing normal typing. This works in the graphical PROM too.
+Printable ASCII, tabs and CR/LF newlines are supported, up to **4 KiB** per paste.
+Unsupported characters, control codes and oversized pastes are rejected before
+any text is typed. The host keyboard layout does not affect the clipboard text.
+
+Older IRIS cores without synthetic US-key support accept ordinary text with
+ISO/JIS, but reject a paste containing backslash (`\`) or pipe (`|`) before
+typing anything. Rebuild with the current `xiri` core for the full ASCII set.
 
 Text is sent gradually to keep the UI responsive and give the guest time to
 handle input. Ordinary typing is ignored during paste. **Ctrl+Enter**, a mouse

@@ -111,8 +111,11 @@ SDL_VIDEODRIVER=dummy cargo test --locked graphical_clipboard_text_reaches_the_i
 Graphical-paste tests cover atomic rejection of unsupported/oversized text,
 CR/LF normalization, paced delivery after slow frames, balanced modifiers,
 second-paste rejection and cancellation on release, clicks and machine changes.
-For a desktop check, use an ANSI/US guest with Caps Lock off, paste mixed-case
-ASCII and punctuation into a terminal, then cancel a longer paste with
+The keyboard-shape regression compares ANSI, ISO and JIS paste in scan sets
+1, 2 and 3, including backslash/pipe with synthetic US-key support, and confirms
+normal physical typing retains its configured mapping. The real SDL clipboard
+test uses ISO. For a desktop check, use a US guest keymap with Caps Lock off,
+paste mixed-case ASCII and punctuation into a terminal, then cancel a longer paste with
 Ctrl+Enter or F9 and confirm typing remains usable. Serial clipboard behavior
 is tested separately.
 

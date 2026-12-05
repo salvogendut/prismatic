@@ -262,10 +262,15 @@ impl GuestInput {
         if self.paste.is_some() {
             return Err("A paste is already running; Ctrl+Enter cancels it.".into());
         }
-        if keyboard != KeyboardLayout::Ansi {
-            return Err("Graphical paste requires an ANSI keyboard and a US guest keymap.".into());
-        }
         let paste = paste::Paste::new(text, now)?;
+        // KeyboardLayout describes physical host keys, not the guest's US
+        // character map. New cores accept synthetic US keys independently.
+        #[cfg(iris_us_keyboard)]
+        let _ = keyboard;
+        #[cfg(not(iris_us_keyboard))]
+        if keyboard != KeyboardLayout::Ansi && text.contains(['\\', '|']) {
+            return Err("Pasting \\ or | with ISO/JIS requires a newer IRIS core with synthetic US keyboard support.".into());
+        }
         let count = paste.remaining();
         // Lift the shortcut's Ctrl/Shift (and any other held keys/buttons).
         // Do not restore them later: their physical releases may arrive mid-paste.
@@ -284,13 +289,19 @@ impl GuestInput {
         let Some((key, shifted)) = paste.next(now) else {
             return false;
         };
+        let send = |key, pressed| {
+            #[cfg(iris_us_keyboard)]
+            controller.push_kb_us(key, pressed);
+            #[cfg(not(iris_us_keyboard))]
+            controller.push_kb(key, pressed);
+        };
         if shifted {
-            controller.push_kb(KeyCode::ShiftLeft, true);
+            send(KeyCode::ShiftLeft, true);
         }
-        controller.push_kb(key, true);
-        controller.push_kb(key, false);
+        send(key, true);
+        send(key, false);
         if shifted {
-            controller.push_kb(KeyCode::ShiftLeft, false);
+            send(KeyCode::ShiftLeft, false);
         }
         if paste.remaining() == 0 {
             self.paste = None;
@@ -698,8 +709,8 @@ mod tests {
         drain(&ps2, false);
         for (text, layout) in [
             ("oké", KeyboardLayout::Ansi),
-            ("ok", KeyboardLayout::Iso),
-            ("ok", KeyboardLayout::Jis),
+            ("bad\0text", KeyboardLayout::Iso),
+            ("bad\x1btext", KeyboardLayout::Jis),
         ] {
             assert!(input.start_paste(text, layout, now).is_err());
             assert!(input.held.contains(&Scancode::LCtrl));
@@ -710,6 +721,69 @@ mod tests {
         assert!(input.start_paste("b", KeyboardLayout::Ansi, now).is_err());
         assert!(input.tick_paste(now + std::time::Duration::from_secs(1)));
         assert_eq!(drain(&ps2, false), [0x1c, 0xf0, 0x1c]);
+    }
+
+    #[test]
+    fn graphical_paste_is_independent_of_physical_keyboard_shape() {
+        let mut text: String = (' '..='~')
+            .filter(|&ch| cfg!(iris_us_keyboard) || !matches!(ch, '\\' | '|'))
+            .collect();
+        text.push_str("\t\n");
+        for scan_set in 1..=3 {
+            let mut reference = None;
+            for layout in KeyboardLayout::ALL {
+                let (mut input, ps2) = connected();
+                ps2.set_layout(layout);
+                for byte in [0xf0, scan_set, 0xfa, 0xf4] {
+                    ps2.write_to(byte, false);
+                }
+                drain(&ps2, false);
+                let now = Instant::now();
+                let count = input.start_paste(&text, layout, now).unwrap();
+                let mut bytes = Vec::new();
+                for n in 1..=count {
+                    assert_eq!(
+                        input.tick_paste(now + std::time::Duration::from_secs(n as u64)),
+                        n == count
+                    );
+                    bytes.extend(drain(&ps2, false));
+                }
+                assert!(!bytes.is_empty());
+                if let Some(expected) = &reference {
+                    assert_eq!(&bytes, expected, "{layout:?}, set {scan_set}");
+                } else {
+                    reference = Some(bytes);
+                }
+                // Synthetic input must not change subsequent physical typing.
+                if scan_set == 3 {
+                    input.key(Scancode::Backslash, true, false);
+                    input.key(Scancode::Backslash, false, false);
+                    let code = if layout == KeyboardLayout::Ansi {
+                        0x5c
+                    } else {
+                        0x53
+                    };
+                    assert_eq!(drain(&ps2, false), [code, 0xf0, code]);
+                }
+            }
+        }
+    }
+
+    #[cfg(not(iris_us_keyboard))]
+    #[test]
+    fn legacy_core_rejects_only_shape_sensitive_punctuation_before_typing() {
+        for layout in [KeyboardLayout::Iso, KeyboardLayout::Jis] {
+            for text in ["abc\\def", "abc|def"] {
+                let (mut input, ps2) = connected();
+                ps2.set_layout(layout);
+                input.key(Scancode::LCtrl, true, false);
+                drain(&ps2, false);
+                assert!(input.start_paste(text, layout, Instant::now()).is_err());
+                assert!(input.held.contains(&Scancode::LCtrl));
+                assert!(input.paste.is_none());
+                assert!(drain(&ps2, false).is_empty());
+            }
+        }
     }
 
     #[test]
@@ -748,10 +822,11 @@ mod tests {
         let clipboard = video.clipboard();
         clipboard.set_clipboard_text("a\r\n").unwrap();
         let (mut input, ps2) = connected();
+        ps2.set_layout(KeyboardLayout::Iso);
         let now = Instant::now();
         assert_eq!(
             input
-                .paste_clipboard(&clipboard, KeyboardLayout::Ansi, now)
+                .paste_clipboard(&clipboard, KeyboardLayout::Iso, now)
                 .unwrap(),
             2
         );
