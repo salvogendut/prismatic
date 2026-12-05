@@ -315,11 +315,19 @@ impl Session {
             {
                 Some("Node population is fixed on this platform.")
             }
+            #[cfg(iris_vino_device)]
+            (Tab::Extensions, 0..=2)
+                if self.extensions_page == ExtensionsPage::Devices
+                    && self.draft.machine.profile != iris::config::MachineProfile::IndyIp24
+                    && self.draft.advanced.extensions.vino == crate::extensions::Source::Off =>
+            {
+                Some("Select Indy to attach a camera to the VINO video input.")
+            }
             (Tab::Extensions, _)
                 if self.extensions_page == ExtensionsPage::Devices
                     && !self.draft.machine.legacy_devices() =>
             {
-                Some("VINO, DaynaPort and Ultra64 are supported on Indy/Indigo2 only.")
+                Some("Choose Indy for VINO capture, or Indy or Indigo2 for DaynaPort and Ultra64.")
             }
             (Tab::General, 14 | 15) if !crate::headless::AVAILABLE => {
                 Some("Headless guests require Unix and IRIS's headless-device and serial APIs.")

@@ -18,6 +18,7 @@ mod display;
 mod emulator;
 mod expert;
 mod extensions;
+mod graphics;
 mod headless;
 mod input;
 mod installation;
@@ -118,7 +119,7 @@ Starts PAUSED; Ctrl+P boots the selected machine. Default media is disconnected.
 Guest audio uses SDL3; General provides saved mute and volume controls.
 Tinker reveals Network: NAT, NFS, TFTP, port forwards, PCAP and private installation servers.
 Tinker reveals Extensions: Hardware, Storage, Devices and experimental Checkpoints sub-tabs.
-VINO/camera, DaynaPort and Ultra64 are available on the Indy/Indigo2 family.
+Choose Indy for VINO/IndyCam capture. DaynaPort and Ultra64 run on Indy and Indigo2.
 Checkpoints support single-head Newport Indy/IP22 with raw COW disks or no disks.
 Media selects both SCSI buses where supported and IDs 1-15 on Octane.
 --keyboard overrides the saved keyboard type for this session.

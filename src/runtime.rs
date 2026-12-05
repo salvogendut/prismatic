@@ -303,7 +303,7 @@ pub fn fields(topic: Topic, index: usize, hardware: &MachineSettings) -> Vec<Fie
             vec![
                 Field::text(format!("{sn0_section}.io_prom"), "BaseIO PROM override", "Optional BaseIO firmware image for Origin 2000/Onyx2; blank selects the core default.", "").gate(matches!(profile.as_str(), "Origin2000Ip27" | "Onyx2Ip27"), unavailable),
                 Field::number("machine.emu_id", "Emulated machine ID", "Per-machine emulation identifier; influences synthetic hardware identities.", 0, 0, i64::from(u32::MAX)),
-                Field::choice(format!("{section}.console"), "Platform console", "Select the platform's main console for the console log; route its ports in Advanced > Connections.", if tezro { &["l1", "ioc4_a", "ioc4_b", "ioc4_c", "ioc4_d"] } else { &["l1", "ioc3_a", "ioc3_b"] }).gate(fuel || tezro || bricks, unavailable),
+                Field::choice(format!("{section}.console"), "Platform console", "Select the platform's main console for the console log; route its ports in Advanced > Connections.", if tezro && cfg!(iris_serial_devices) { &["l1", "ioc4_a", "ioc4_b"] } else if tezro { &["l1", "ioc4_a", "ioc4_b", "ioc4_c", "ioc4_d"] } else { &["l1", "ioc3_a", "ioc3_b"] }).gate(fuel || tezro || bricks, unavailable),
                 Field::flag("fuel.ps2_input", "Fuel PS/2 input", "Fit and route the PS/2 keyboard and mouse.", true).gate(fuel, unavailable),
                 Field::flag("fuel.usb_input", "Fuel USB input", "Plug USB HID keyboard and mouse into OHCI; routes host input to USB.", false).gate(fuel, unavailable),
                 Field::text(format!("{section}.l1_revision"), "L1 firmware revision", "Optional major.minor.patch revision reported by the L1 controller.", "").gate(fuel || bricks, unavailable),
@@ -483,6 +483,25 @@ impl RuntimeSettings {
                         continue;
                     }
                     field.validate(value)?;
+                    #[cfg(iris_serial_devices)]
+                    if topic == Topic::Platform && key.ends_with(".console") {
+                        let name = match value {
+                            Value::Text(name) => name.as_str(),
+                            _ => unreachable!("validated console choice"),
+                        };
+                        let port = match name {
+                            "l1" => "l1",
+                            "ioc3_a" | "ioc4_a" => "serial1",
+                            "ioc3_b" | "ioc4_b" => "serial2",
+                            _ => {
+                                return Err(format!(
+                                    "The saved Tezro console {name} is an internal UART. Choose L1, IOC4 A or IOC4 B under Platform."
+                                ));
+                            }
+                        };
+                        set_path(&mut tree, &["machine", "console"], port.into());
+                        continue;
+                    }
                     set_path(&mut tree, &key.split('.').collect::<Vec<_>>(), value.toml());
                 }
             }
@@ -500,12 +519,27 @@ impl RuntimeSettings {
         {
             updated.serial_backends = config.serial_backends.clone();
         }
+        #[cfg(iris_serial_devices)]
+        {
+            // The core omits these frontend-reserved listener ports from TOML.
+            updated.serial_port_a = config.serial_port_a;
+            updated.serial_port_b = config.serial_port_b;
+        }
         #[cfg(iris_audio)]
         {
             updated.audio.output = config.audio.output.clone();
         }
         #[cfg(iris_slot_devices)]
         self.apply_slots(&mut updated)?;
+        #[cfg(iris_audio_device)]
+        if let Some(prefs) = updated.legacy_audio.take() {
+            // The Tezro's sound port exists only after its ICE1724 is placed.
+            let mut audio = updated.audio();
+            audio.file = prefs.file;
+            audio.prebuf_ms = prefs.prebuf_ms;
+            audio.channels = prefs.channels;
+            updated.set_audio(audio);
+        }
         Self::validate_ports(&updated, hardware)?;
         *config = updated;
         Ok(())
@@ -549,9 +583,13 @@ impl RuntimeSettings {
                     return Err("The same disk cannot be attached to multiple SCSI, NVMe or Fibre Channel devices".into());
                 }
             }
+            #[cfg(all(iris_modern_models, iris_audio_device))]
+            let audio = config.audio();
+            #[cfg(all(iris_modern_models, not(iris_audio_device)))]
+            let audio = &config.audio;
             #[cfg(iris_modern_models)]
             for path in [
-                config.audio.file.as_deref(),
+                audio.file.as_deref(),
                 config.serial_log_a.as_deref().map(Path::new),
                 config.serial_log_b.as_deref().map(Path::new),
                 config.fuel.l1_log.as_deref().map(Path::new),
@@ -711,7 +749,15 @@ impl Field {
             (Value::Bool(_), Value::Bool(_)) => true,
             (Value::Int(_), Value::Int(v)) => (self.range.0..=self.range.1).contains(v),
             (Value::Text(_), Value::Text(v)) => {
-                !v.contains('\0') && (self.choices.is_empty() || self.choices.contains(&v.as_str()))
+                // Keep old Tezro labels editable. Starting one reports how to select
+                // a console port that still exists on the emulated case.
+                let retired_console = cfg!(iris_serial_devices)
+                    && self.key == "tezro.console"
+                    && matches!(v.as_str(), "ioc4_c" | "ioc4_d");
+                !v.contains('\0')
+                    && (self.choices.is_empty()
+                        || self.choices.contains(&v.as_str())
+                        || retired_console)
             }
             _ => false,
         };
@@ -780,6 +826,28 @@ mod tests {
             }
         }
         assert!(!Path::new("/tmp/prismatic-runtime-fixture").exists());
+    }
+
+    #[cfg(all(iris_audio_device, iris_serial_devices))]
+    #[test]
+    fn saved_sound_and_console_options_reach_the_placed_devices() {
+        let saved = settings(&[
+            ("audio.file", Value::Text("guest.wav".into())),
+            ("audio.prebuf_ms", Value::Int(65)),
+            ("tezro.audio", Value::Bool(true)),
+            ("audio.channels", Value::Int(6)),
+            ("tezro.console", Value::Text("ioc4_b".into())),
+        ]);
+        let h = hardware(MachineProfile::TezroIp53);
+        let c = config(&h, saved).unwrap();
+        let audio = c.audio_output().unwrap();
+        assert_eq!(audio.file.as_deref(), Some(Path::new("guest.wav")));
+        assert_eq!((audio.prebuf_ms, audio.channels), (65, 6));
+        assert_eq!(iris::dev::serial_dev::console(&c).unwrap(), Some(2));
+        assert_eq!(crate::headless::channel(&c).unwrap(), 1);
+        let retired = settings(&[("tezro.console", Value::Text("ioc4_c".into()))]);
+        retired.validate().unwrap();
+        assert!(config(&h, retired).unwrap_err().contains("internal UART"));
     }
 
     #[test]

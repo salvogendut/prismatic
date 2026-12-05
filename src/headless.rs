@@ -184,10 +184,24 @@ pub fn minicom(endpoint: &str) -> String {
     )
 }
 
-#[cfg(iris_serial)]
-pub fn channel(config: &iris::config::MachineConfig) -> usize {
+#[cfg(all(iris_serial, iris_serial_devices))]
+pub fn channel(config: &iris::config::MachineConfig) -> Result<usize, String> {
     use iris::config::MachineProfile::*;
-    match config.machine.profile {
+    let reversed = matches!(config.machine.profile, IndyIp24 | Indigo2Ip22 | Indigo2Ip28);
+    match iris::dev::serial_dev::console(config)? {
+        None => Ok(2), // L1
+        Some(1) => Ok(usize::from(reversed)),
+        Some(2) => Ok(usize::from(!reversed)),
+        Some(n) => Err(format!(
+            "Prismatic has no headless console route for serial{n}"
+        )),
+    }
+}
+
+#[cfg(all(iris_serial, not(iris_serial_devices)))]
+pub fn channel(config: &iris::config::MachineConfig) -> Result<usize, String> {
+    use iris::config::MachineProfile::*;
+    Ok(match config.machine.profile {
         IndyIp24 | Indigo2Ip22 | Indigo2Ip28 => 1,
         #[cfg(iris_modern_models)]
         FuelIp34 => match config.fuel.console {
@@ -216,7 +230,7 @@ pub fn channel(config: &iris::config::MachineConfig) -> usize {
             }
         }
         _ => 0,
-    }
+    })
 }
 
 #[cfg(all(test, unix, iris_serial, iris_headless_devices))]
@@ -316,8 +330,8 @@ mod tests {
         )
         .unwrap();
         assert!(cfg.headless);
-        assert_eq!(cfg.graphics_board(), iris::config::GraphicsBoard::None);
-        assert_eq!(cfg.graphics.heads, 1);
+        assert!(crate::graphics::selection(&cfg).is_none());
+        assert_eq!(crate::graphics::heads(&cfg), 1);
         loaded.select_machine("Graphical Indy").unwrap();
         assert!(!loaded.machine.headless);
         assert_eq!(loaded.machine.heads, 2);

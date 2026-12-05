@@ -88,7 +88,7 @@ class FlatpakTests(unittest.TestCase):
             root.mkdir()
             for name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'build.rs', 'README.md', 'LICENSE'):
                 shutil.copyfile(flatpak.ROOT / name, root / name)
-            for name in ('assets', 'src'):
+            for name in ('assets', 'src', 'third_party'):
                 (root / name).mkdir()
                 (root / name / 'fixture').write_text('build input')
             shutil.copytree(flatpak.PACKAGING, root / 'packaging/flatpak')
@@ -115,6 +115,7 @@ class FlatpakTests(unittest.TestCase):
                 self.assertEqual(manifest['modules'][-2]['name'], 'instigator')
                 self.assertFalse(info['prismatic_dirty'])
                 self.assertTrue((output / 'prismatic/src/fixture').exists())
+                self.assertTrue((output / 'prismatic/third_party/fixture').is_file())
                 self.assertTrue((output / 'prismatic/LICENSE').exists())
                 self.assertFalse((output / 'prismatic/prismatic.cfg').exists())
                 self.assertFalse((output / 'prismatic/private-disk.raw').exists())

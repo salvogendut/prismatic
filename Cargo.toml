@@ -1,6 +1,6 @@
 [package]
 name = "prismatic"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 publish = false
 description = "A Happy Years desktop frontend for the Iris SGI emulator"
@@ -40,6 +40,8 @@ nix = { version = "0.31", default-features = false, features = ["fs", "term", "s
 [patch.crates-io]
 winit = { path = "../iris/third_party/winit-0.30.13" }
 block = { path = "../iris/third_party/block-0.1.6" }
+# Older supported IRIS trees lack this Windows fix. Keep it available to both.
+shared_memory_extended = { path = "third_party/shared_memory_extended-0.13.0" }
 
 [profile.dev.package.iris]
 opt-level = 2

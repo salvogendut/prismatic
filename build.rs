@@ -55,6 +55,16 @@ fn main() {
     let root = source.join("src");
     for (name, file, marker) in [
         (
+            "board_devices",
+            "config.rs",
+            "pub fn set_graphics(&mut self, board: Option<BoardConfig>)",
+        ),
+        (
+            "display_index",
+            "workstation.rs",
+            "fn display(&self, n: usize)",
+        ),
+        (
             "audio",
             "host_audio.rs",
             "pub use external::{OutputFactory, PcmStream}",
@@ -134,6 +144,14 @@ fn main() {
         ("octane_cpus", "config.rs", "pub const OCTANE: [Self; 3]"),
         ("live_network", "net/mod.rs", "fn runtime_config("),
         ("stream_network", "config.rs", "pub stream: Option<String>"),
+        ("net_device", "config.rs", "pub fn set_net_end("),
+        ("vino_device", "config.rs", "pub fn set_vino("),
+        ("audio_device", "config.rs", "pub fn audio_output("),
+        (
+            "serial_devices",
+            "dev/serial_dev/mod.rs",
+            "pub fn consoles(",
+        ),
     ] {
         println!("cargo:rustc-check-cfg=cfg(iris_{name})");
         let path = root.join(file);

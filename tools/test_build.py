@@ -149,6 +149,15 @@ class BootstrapTests(unittest.TestCase):
         build.prepare_frontend(root, self.directory)
         self.assertEqual((manifest.parent / "Cargo.lock").read_text(), "# locked inputs\n")
 
+    def test_core_lock_selects_only_the_matching_revision(self):
+        root = self.frontend()
+        revision = "a" * 40
+        alternate = root / "packaging/core-locks" / f"{revision}.lock"
+        alternate.parent.mkdir(parents=True)
+        alternate.write_text("older core")
+        self.assertEqual(build.core_lock(root, revision), alternate)
+        self.assertEqual(build.core_lock(root, "b" * 40), root / "Cargo.lock")
+
     def test_unexpected_workspace_files_are_not_overwritten(self):
         self.directory.mkdir()
         root = self.frontend()

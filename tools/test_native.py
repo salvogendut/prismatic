@@ -68,7 +68,7 @@ class NativeTests(unittest.TestCase):
             root = Path(temporary)
             for name in ('Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml'):
                 (root / name).write_text('fixture\n')
-            for name in ('src', 'assets'):
+            for name in ('src', 'assets', 'third_party'):
                 (root / name).mkdir()
                 (root / name / 'fixture').write_text('input')
             (root / 'prismatic.cfg').write_text('private')

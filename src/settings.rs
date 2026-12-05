@@ -1,4 +1,5 @@
 use crate::compat::CpuModel;
+use crate::graphics::GraphicsChoice;
 use crate::media::MediaSettings;
 use iris::{
     config::{CacheModel, GraphicsBoard, KeyboardLayout, MAX_BANKS, MachineProfile, RtcOffset},
@@ -24,7 +25,7 @@ pub struct MachineSettings {
     pub cpus: u8,
     /// Memory and CPU population is per node on NUMA machines.
     pub nodes: u8,
-    pub graphics: Option<GraphicsBoard>,
+    pub graphics: Option<GraphicsChoice>,
     pub heads: u8,
     pub keyboard: KeyboardLayout,
     pub o2_prom: Option<String>,
@@ -426,56 +427,76 @@ impl MachineSettings {
     }
 
     /// Choices that have a usable graphical path for this workstation.
-    pub fn graphics_choices(&self) -> &'static [GraphicsBoard] {
+    pub fn graphics_choices(&self) -> &'static [GraphicsChoice] {
         use GraphicsBoard::*;
+        use GraphicsChoice::Board;
+        #[cfg(iris_modern_models)]
+        use GraphicsChoice::{Ir2Dual, Ir2eDual, Serial};
         match self.profile {
-            MachineProfile::IndyIp24 => &[Newport, Xz],
-            MachineProfile::Indigo2Ip22 => {
-                &[Newport, Xz, Extreme, SolidImpact, HighImpact, MaxImpact]
+            MachineProfile::IndyIp24 => &[Board(Newport), Board(Xz)],
+            MachineProfile::Indigo2Ip22 => &[
+                Board(Newport),
+                Board(Xz),
+                Board(Extreme),
+                Board(SolidImpact),
+                Board(HighImpact),
+                Board(MaxImpact),
+            ],
+            MachineProfile::Indigo2Ip28 => {
+                &[Board(SolidImpact), Board(HighImpact), Board(MaxImpact)]
             }
-            MachineProfile::Indigo2Ip28 => &[SolidImpact, HighImpact, MaxImpact],
             MachineProfile::OctaneIp30 => {
                 #[cfg(iris_modern_models)]
                 {
                     &[
-                        SolidImpact,
-                        HighImpact,
-                        MaxImpact,
-                        V6,
-                        V8,
-                        V10,
-                        V12,
-                        GraphicsBoard::None,
+                        Board(SolidImpact),
+                        Board(HighImpact),
+                        Board(MaxImpact),
+                        Board(V6),
+                        Board(V8),
+                        Board(V10),
+                        Board(V12),
+                        Serial,
                     ]
                 }
                 #[cfg(not(iris_modern_models))]
                 {
-                    &[SolidImpact, HighImpact, MaxImpact, V6, V8, V10, V12]
+                    &[
+                        Board(SolidImpact),
+                        Board(HighImpact),
+                        Board(MaxImpact),
+                        Board(V6),
+                        Board(V8),
+                        Board(V10),
+                        Board(V12),
+                    ]
                 }
             }
             MachineProfile::O2Ip32 => &[], // Integrated GBE, not a selectable board.
             #[cfg(iris_modern_models)]
             MachineProfile::Origin200Ip29
             | MachineProfile::Origin2000Ip27
-            | MachineProfile::Origin3200Ip35 => &[GraphicsBoard::None],
+            | MachineProfile::Origin3200Ip35 => &[Serial],
             #[cfg(iris_modern_models)]
-            MachineProfile::Onyx2Ip27 => &[Ir2, Ir2x2, Ir2e, Ir2ex2, GraphicsBoard::None],
+            MachineProfile::Onyx2Ip27 => &[Board(Ir2), Ir2Dual, Board(Ir2e), Ir2eDual, Serial],
             #[cfg(iris_modern_models)]
-            MachineProfile::FuelIp34 => &[V12, V10, GraphicsBoard::None],
+            MachineProfile::FuelIp34 => &[Board(V12), Board(V10), Serial],
             #[cfg(iris_modern_models)]
-            MachineProfile::TezroIp53 => &[V12, GraphicsBoard::None],
+            MachineProfile::TezroIp53 => &[Board(V12), Serial],
             #[cfg(iris_modern_models)]
-            MachineProfile::Onyx3000Ip35 => &[Ir3, V12],
+            MachineProfile::Onyx3000Ip35 => &[Board(Ir3), Board(V12)],
             #[cfg(all(iris_cpu_parts, not(iris_modern_models)))]
             _ => &[],
         }
     }
 
-    pub fn graphics_board(&self) -> Option<GraphicsBoard> {
+    pub fn graphics_board(&self) -> Option<GraphicsChoice> {
         self.graphics.or(match self.profile {
-            MachineProfile::IndyIp24 | MachineProfile::Indigo2Ip22 => Some(GraphicsBoard::Newport),
+            MachineProfile::IndyIp24 | MachineProfile::Indigo2Ip22 => {
+                Some(GraphicsChoice::Board(GraphicsBoard::Newport))
+            }
             MachineProfile::Indigo2Ip28 | MachineProfile::OctaneIp30 => {
-                Some(GraphicsBoard::SolidImpact)
+                Some(GraphicsChoice::Board(GraphicsBoard::SolidImpact))
             }
             MachineProfile::O2Ip32 => None,
             #[cfg(iris_modern_models)]
@@ -495,7 +516,7 @@ impl MachineSettings {
     }
 
     pub fn newport(&self) -> bool {
-        self.graphics_board() == Some(GraphicsBoard::Newport)
+        self.graphics_board() == Some(GraphicsChoice::Board(GraphicsBoard::Newport))
     }
 
     pub fn supports_prom_override(&self) -> bool {
@@ -1205,7 +1226,7 @@ mod tests {
         let old = Settings::load(&path).unwrap();
         assert_eq!(
             old.machine.graphics_board(),
-            Some(GraphicsBoard::SolidImpact)
+            Some(GraphicsChoice::Board(GraphicsBoard::SolidImpact))
         );
         assert_eq!((old.machine.cpus, old.machine.heads), (1, 1));
         let mut settings = Settings::default();
@@ -1216,7 +1237,7 @@ mod tests {
             cpu: CpuModel::R10000,
             cpus: 2,
             ram_mb: 8192,
-            graphics: Some(GraphicsBoard::MaxImpact),
+            graphics: Some(GraphicsChoice::Board(GraphicsBoard::MaxImpact)),
             ..Default::default()
         };
         settings.media.devices.insert(
@@ -1233,14 +1254,14 @@ mod tests {
         assert_eq!(loaded.machine.banks().unwrap().iter().sum::<u32>(), 8192);
         assert_eq!(
             loaded.machine.graphics_board(),
-            Some(GraphicsBoard::MaxImpact)
+            Some(GraphicsChoice::Board(GraphicsBoard::MaxImpact))
         );
         assert!(loaded.media.devices.contains_key(&31));
         loaded.select_machine("Twin Indy").unwrap();
         assert_eq!(loaded.machine.heads, 2);
         assert_eq!(
             loaded.machine.graphics_board(),
-            Some(GraphicsBoard::Newport)
+            Some(GraphicsChoice::Board(GraphicsBoard::Newport))
         );
         assert!(loaded.media.devices.is_empty());
         let saved = fs::read(&path).unwrap();
@@ -1315,6 +1336,7 @@ mod tests {
             GraphicsBoard::V10,
             GraphicsBoard::V12,
         ] {
+            let board = GraphicsChoice::Board(board);
             assert!(choices.contains(&board));
             for _ in 0..choices.len() {
                 if settings.machine.graphics_board() == Some(board) {
@@ -1359,12 +1381,21 @@ mod tests {
             ..Default::default()
         };
         machine.cycle_graphics();
-        assert_eq!(machine.graphics_board(), Some(GraphicsBoard::Xz));
+        assert_eq!(
+            machine.graphics_board(),
+            Some(GraphicsChoice::Board(GraphicsBoard::Xz))
+        );
         assert_eq!(machine.heads, 1);
         machine.cycle_profile();
-        assert_eq!(machine.graphics_board(), Some(GraphicsBoard::Xz));
+        assert_eq!(
+            machine.graphics_board(),
+            Some(GraphicsChoice::Board(GraphicsBoard::Xz))
+        );
         machine.cycle_profile();
-        assert_eq!(machine.graphics_board(), Some(GraphicsBoard::SolidImpact));
+        assert_eq!(
+            machine.graphics_board(),
+            Some(GraphicsChoice::Board(GraphicsBoard::SolidImpact))
+        );
         machine.cycle_profile();
         assert_eq!(machine.graphics_board(), None);
         machine.cycle_graphics(); // O2 integrated graphics cannot change.

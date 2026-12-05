@@ -57,6 +57,8 @@ install(source / 'LICENSE', 'share/licenses/prismatic/Prismatic-LICENSE')
 install(root / 'iris/LICENSE', 'share/licenses/prismatic/Iris-LICENSE')
 install(root / 'iris/LICENSE-libchdman-rs.txt', 'share/licenses/prismatic/libchdman-rs-LICENSE.txt')
 install(root / 'iris/third_party/winit-0.30.13/LICENSE', 'share/licenses/prismatic/winit-LICENSE')
+install(source / 'third_party/shared_memory_extended-0.13.0/README.md',
+        'share/licenses/prismatic/shared_memory_extended-0.13.0/README.md')
 install(source / 'assets/README.md', 'share/licenses/prismatic/assets-credits.md')
 
 # Keep the notices distributed with vendored dependencies, including the native

@@ -21,7 +21,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
-from build import BuildError, ROOT, execute, git
+from build import BuildError, ROOT, core_lock, execute, git
 import instigator
 
 APP_ID = 'io.github.salvogendut.Prismatic'
@@ -73,11 +73,12 @@ def checkout_iris(directory, info):
         raise BuildError('Iris checkout differs from the release plan')
 
 
-def snapshot(directory):
+def snapshot(directory, revision=None):
     directory.mkdir()
-    for name in ('Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml'):
+    shutil.copyfile(core_lock(ROOT, revision), directory / 'Cargo.lock')
+    for name in ('Cargo.toml', 'build.rs', 'rust-toolchain.toml'):
         shutil.copyfile(ROOT / name, directory / name)
-    for name in ('src', 'assets'):
+    for name in ('src', 'assets', 'third_party'):
         shutil.copytree(ROOT / name, directory / name)
     with (directory / 'Cargo.toml').open('a') as stream:
         stream.write('\n[workspace]\n')
@@ -131,6 +132,8 @@ def notices(destination, iris, metadata):
             if entry.is_file() and entry.name.upper().startswith(
                     ('LICENSE', 'LICENCE', 'COPYING', 'COPYRIGHT', 'NOTICE', 'UNLICENSE')):
                 copy_file(entry, destination / 'cargo' / f"{package['name']}-{package['version']}" / entry.relative_to(source))
+    shared_memory = 'shared_memory_extended-0.13.0'
+    copy_file(ROOT / 'third_party' / shared_memory / 'README.md', destination / shared_memory / 'README.md')
     for name in ('winit-0.30.13', 'block-0.1.6'):
         for entry in (iris / 'third_party' / name).glob('LICENSE*'):
             copy_file(entry, destination / name / entry.name)
@@ -301,7 +304,7 @@ def build(info, target_platform, output, install_test=False):
         checkout_iris(iris, info)
         helper_source = work / 'instigator'
         instigator.checkout(helper_source, info)
-        snapshot(frontend)
+        snapshot(frontend, info['iris_revision'])
         features = 'idle-pause,jitv2' if target_platform == 'windows' else 'pcap,idle-pause,jitv2'
         environment = dict(os.environ, CARGO_TARGET_DIR=str(cache / 'cargo'),
                            LIBCHDMAN_FORCE_SOURCE='1', LIBCHDMAN_CPU='portable')

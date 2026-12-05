@@ -109,7 +109,7 @@ impl Endpoints {
                 )?),
             ));
         }
-        let selected = crate::headless::channel(config);
+        let selected = crate::headless::channel(config)?;
         let open = |index, route, port| {
             if let Some(console) = console.filter(|_| selected == index) {
                 Ok(Endpoint {

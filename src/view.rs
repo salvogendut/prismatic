@@ -456,7 +456,7 @@ fn overlay_hints(session: &crate::overlay::Session) -> Vec<String> {
             } else { vec![] }
         },
         Tab::Extensions if session.extensions_page == crate::extensions::Page::Devices => vec![match session.row {
-            0..=2 => "VINO is modeled on Indy/Indigo2. Host camera opens on boot; unavailable cameras supply black frames and retry.",
+            0..=2 => "Select Indy for VINO capture. Host camera opens on boot; unavailable cameras supply black frames and retry.",
             3..=5 => "DaynaPort uses its own NAT subnet and inherits NFS/PCAP at boot. Network edits require restart while enabled; port forwards target onboard Ethernet.",
             6 => "Ultra64 is an N64 development bridge, requiring a compatible external gopher64. Only one bridge instance may run.",
             _ => "Reports active settings. Use the Iris monitor's vino status or scsi dayna commands for capture and packet diagnostics.",
