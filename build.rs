@@ -119,6 +119,13 @@ fn main() {
         ),
         ("cpu_counters", "workstation.rs", "fn cpu_counters(&self)"),
         (
+            "activity_status",
+            "workstation.rs",
+            "fn activity_status(&self)",
+        ),
+        ("disk_activity", "workstation.rs", "fn disk_activity(&self)"),
+        ("audio_frames", "workstation.rs", "fn audio_frames(&self)"),
+        (
             "frontend_bus",
             "workstation.rs",
             "fn frontend_scsi_bus(&self",

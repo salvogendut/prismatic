@@ -66,6 +66,7 @@ pub struct Status {
     pub monitor: Option<SocketAddr>,
     pub runtime: String,
     pub pcap: iris::net::PcapStatus,
+    pub telemetry: crate::telemetry::Status,
 }
 
 impl Default for Status {
@@ -75,6 +76,7 @@ impl Default for Status {
             monitor: None,
             runtime: String::new(),
             pcap: iris::net::PcapStatus::Inactive,
+            telemetry: crate::telemetry::Status::default(),
         }
     }
 }
@@ -184,8 +186,18 @@ impl Renderer for CaptureRenderer {
             ),
         );
         #[cfg(not(iris_bar_pixels))]
-        if stats.hb & 3 != 0 {
-            self.activity.signal(activity::NET);
+        {
+            self.activity.signal(
+                (if stats.hb & 1 != 0 {
+                    activity::NET_TX
+                } else {
+                    0
+                }) | (if stats.hb & 2 != 0 {
+                    activity::NET_RX
+                } else {
+                    0
+                }),
+            );
         }
         let (width, height) = (screen.width, screen.height);
         if width == 0 || height == 0 || width > FB_STRIDE || height > FB_MAX_H {
@@ -609,7 +621,7 @@ impl Emulator {
                     let mut paused = false;
                     #[cfg(iris_cpu_counters)]
                     let mut cpu_activity = activity::CpuCounters::default();
-                    let mut net_frames = 0;
+                    let mut telemetry = crate::telemetry::Sampler::default();
                     let final_phase = loop {
                         if let Some(console) = &mut console_bridge { console.poll(!paused)?; }
                         if worker_stop.load(Ordering::Acquire) {
@@ -619,9 +631,8 @@ impl Emulator {
                             let _guard = owned.slot.lock();
                             #[cfg(iris_cpu_counters)]
                             worker_activity.signal(cpu_activity.update(owned.machine.cpu_counters().into_iter().map(|(cycles, _)| Some(cycles.retired()))));
-                            let latest_net = owned.machine.net_guest_frames();
-                            if latest_net != net_frames { worker_activity.signal(activity::NET); }
-                            net_frames = latest_net;
+                            let (sample, events) = telemetry.sample(owned.machine.as_ref(), hardware.profile);
+                            worker_activity.signal(events);
                             // A monitor pause also stops the CPU. Only the core's
                             // completed power-off event may end the worker here.
                             if crate::compat::powered_off(owned.machine.as_ref()) {
@@ -643,6 +654,7 @@ impl Emulator {
                                     extensions.daynaport.map_or_else(|| "Off".into(), |s| format!("SCSI {}:{}", s / 16, s % 16)), extensions.dayna_subnet,
                                     if extensions.ultra64 { "Enabled (external bridge)" } else { "Off" }),
                                 pcap: owned.machine.net_pcap_status(),
+                                telemetry: sample,
                             };
                         }
                         match receiver.recv_timeout(Duration::from_millis(if hardware.headless { 16 } else { 100 })) {
@@ -718,6 +730,7 @@ impl Emulator {
                 status.phase = phase;
                 status.monitor = None;
                 status.runtime.clear();
+                status.telemetry = crate::telemetry::Status::default();
             })
             .map_err(|e| format!("Cannot start Iris worker: {e}"))?;
         Ok(Self {

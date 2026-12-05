@@ -1035,3 +1035,20 @@ physical-device changes. They omit optional graphics, disconnect PS/2 devices
 while retaining controller commands, and leave USB input ports empty. Integrated
 O2 graphics remains part of the machine. `build.rs` detects the API from source;
 older core builds disable the controls without discarding their saved values.
+
+## Status telemetry
+
+The machine worker samples IRIS activity and publishes a bounded latest status;
+SDL never reads device counters. Network TX/RX use independent epochs from
+`Workstation::activity_status().telemetry()`, not the guest-IP routing counter.
+IRIS shares observed heartbeat events with its native bar, so either renderer
+can sample first without consuming the other's lights. Persistent panel bits
+remain guest-controlled. The hook works without a display and does not clear
+developer fetch counters or wait for a rate window.
+
+CPU rates are shared with IRIS's timer sampler. Native disk/audio counters are
+compared between samples, with the first sample establishing a baseline. Media
+callbacks still provide storage activity on older APIs. Extra native storage
+buses share EXT; JIT and graphics queue data is shown only with Tinker enabled.
+`build.rs` detects these optional APIs from source. Cores without telemetry
+retain their older indicators and mark unsupported RX grey.

@@ -30,6 +30,8 @@ pub struct Presentation<'a> {
     pub placeholder: Option<&'a str>,
     pub captured: bool,
     pub leds: u128,
+    pub telemetry: &'a crate::telemetry::Status,
+    pub pointer: Option<(f32, f32)>,
     pub media: &'a MediaSettings,
     pub running: bool,
     pub debug_lines: &'a [String],
@@ -977,6 +979,9 @@ fn draw_status(
         Rect::new(0, y, WIDTH, HINT_HEIGHT),
         Color::RGB(0x10, 0x10, 0x14),
     )?;
+    if let Some(hint) = lamp_hint(settings, presentation) {
+        return text(canvas, 8, y + 4, &short_ascii(&hint, 118), MUTED);
+    }
     let status = short_ascii(presentation.status, 48);
     let keys = if presentation.captured {
         "  Ctrl+Enter=release  Ctrl+P=pause  F2=machine  F4=shot  F5=reset  F6=gif  F9=options  F12=quit"
@@ -1017,7 +1022,7 @@ const CPU_LED: LedPalette = LedPalette {
     idle: Color::RGB(55, 55, 55),
     active: Color::RGB(255, 255, 255),
 };
-const NET_LED: LedPalette = LedPalette {
+const NET_TX_LED: LedPalette = LedPalette {
     idle: Color::RGB(80, 70, 18),
     active: Color::RGB(255, 224, 32),
 };
@@ -1031,48 +1036,178 @@ const CD_LED: LedPalette = LedPalette {
 };
 const WRITE_LED: Color = Color::RGB(255, 200, 90);
 
-fn draw_leds(
-    canvas: &mut WindowCanvas,
-    settings: &Settings,
-    presentation: &Presentation<'_>,
-) -> Result<(), sdl3::Error> {
-    let y = (HEIGHT - LED_HEIGHT) as i32;
-    fill(
-        canvas,
-        Rect::new(0, y, WIDTH, LED_HEIGHT),
-        Color::RGB(18, 18, 18),
-    )?;
-    fill(canvas, Rect::new(0, y, WIDTH, 1), Color::RGB(50, 50, 50))?;
-    if let Some(label) = presentation.capture_label {
-        text(canvas, 8, y + 7, label, Color::RGB(255, 96, 80))?;
+const NET_RX_LED: LedPalette = LedPalette {
+    idle: Color::RGB(18, 60, 25),
+    active: Color::RGB(80, 255, 100),
+};
+const AUDIO_LED: LedPalette = LedPalette {
+    idle: Color::RGB(55, 25, 70),
+    active: Color::RGB(210, 125, 255),
+};
+const PANEL_RED: LedPalette = LedPalette {
+    idle: Color::RGB(65, 20, 20),
+    active: Color::RGB(255, 65, 65),
+};
+
+struct Lamp {
+    label: String,
+    hint: String,
+    halves: [Color; 2],
+    tick: Option<Color>,
+    // Two independent gauges, used only for the JIT diagnostic.
+    gauges: Option<[u8; 2]>,
+    flash: bool,
+}
+impl Lamp {
+    fn new(
+        label: impl Into<String>,
+        hint: impl Into<String>,
+        palette: LedPalette,
+        lit: bool,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            hint: hint.into(),
+            halves: [if lit { palette.active } else { palette.idle }; 2],
+            tick: None,
+            gauges: None,
+            flash: false,
+        }
     }
-    let mut lamps = vec![("RUN".to_owned(), presentation.running, false, RUN_LED)];
-    for index in 0..settings.machine.processor_count() as usize {
-        lamps.push((
+    fn width(&self) -> i32 {
+        28 + self.label.len() as i32 * 8
+    }
+}
+
+fn storage_lamp(
+    label: String,
+    hint: String,
+    bits: u128,
+    reads: u128,
+    writes: u128,
+    palette: LedPalette,
+) -> Lamp {
+    let mut lamp = Lamp::new(label, hint, palette, bits & (reads | writes) != 0);
+    if bits & writes != 0 {
+        lamp.halves = [WRITE_LED; 2];
+    }
+    lamp
+}
+
+fn status_lamps(settings: &Settings, p: &Presentation<'_>) -> Vec<Lamp> {
+    let bits = if p.running { p.leds } else { 0 };
+    let mut lamps = vec![Lamp::new(
+        "RUN",
+        "RUN: guest CPUs are running",
+        RUN_LED,
+        p.running,
+    )];
+    let count = settings.machine.processor_count() as usize;
+    for index in 0..count {
+        let mut lamp = Lamp::new(
             format!("CPU{index}"),
-            presentation.leds & activity::cpu(index) != 0,
-            false,
+            format!("CPU {index}: instruction activity; rates unavailable in this IRIS core"),
             CPU_LED,
+            bits & activity::cpu(index) != 0,
+        );
+        if let Some(cpu) = p.telemetry.cpus.get(index) {
+            lamp.hint = if p.running {
+                format!(
+                    "CPU {index}: {:.1} MIPS / {:.1} timer ticks/s / {}",
+                    cpu.mips_tenths as f64 / 10.0,
+                    cpu.tick_hz_tenths as f64 / 10.0,
+                    cpu.expected_hz_tenths.map_or_else(
+                        || "timer not programmed (PROM/idle)".into(),
+                        |hz| format!("expected {:.1} Hz", hz as f64 / 10.0)
+                    )
+                )
+            } else {
+                format!("CPU {index}: stopped or paused / timer indicator neutral")
+            };
+            lamp.tick = Some(match cpu.ticks_ok(p.running) {
+                Some(true) => NET_RX_LED.active,
+                Some(false) => WRITE_LED,
+                None => CPU_LED.idle,
+            });
+        }
+        lamps.push(lamp);
+    }
+    let mut net = Lamp::new(
+        "NET",
+        if p.telemetry.network_rx_available {
+            "Network: left = TX (yellow), right = RX (green); guest adapter activity"
+        } else {
+            "Network: left = guest TX (yellow); RX telemetry unavailable in this IRIS core"
+        },
+        NET_TX_LED,
+        bits & activity::NET_TX != 0,
+    );
+    net.halves[1] = if p.telemetry.network_rx_available {
+        if bits & activity::NET_RX != 0 {
+            NET_RX_LED.active
+        } else {
+            NET_RX_LED.idle
+        }
+    } else {
+        CPU_LED.idle
+    };
+    lamps.push(net);
+    if p.telemetry.audio {
+        lamps.push(Lamp::new(
+            "AUD",
+            "Audio: guest sound card moved frames (also lights when host playback is muted)",
+            AUDIO_LED,
+            bits & activity::AUDIO != 0,
         ));
     }
-    lamps.push((
-        "NET".into(),
-        presentation.leds & activity::NET != 0,
-        false,
-        NET_LED,
-    ));
+    if let Some((red, green)) = p.telemetry.panel {
+        let mut lamp = Lamp::new(
+            "SGI",
+            "SGI front panel: guest-controlled red / green lights; independent of Prismatic RUN",
+            PANEL_RED,
+            red,
+        );
+        lamp.halves[1] = if green {
+            NET_RX_LED.active
+        } else {
+            NET_RX_LED.idle
+        };
+        lamps.push(lamp);
+    }
+    if settings.tinker {
+        if let Some(jit) = &p.telemetry.jit {
+            let mut lamp = Lamp::new(
+                "JIT",
+                format!(
+                    "JIT: code arena {}% / compile queue {}%; amber border = cache flush (process-wide gauges)",
+                    u32::from(jit.arena) * 100 / 255,
+                    u32::from(jit.queue) * 100 / 255
+                ),
+                AUDIO_LED,
+                true,
+            );
+            lamp.gauges = Some([jit.arena, jit.queue]);
+            lamp.flash = bits & activity::JIT_FLUSH != 0;
+            lamps.push(lamp);
+        }
+        if let Some(pending) = p.telemetry.graphics_pending {
+            lamps.push(Lamp::new("GFX", format!("Graphics: {pending} queued commands at last presentation (back-pressure, not an error)"), CD_LED, p.running && pending > 0));
+        }
+    }
+    let non_storage = lamps.len();
     if let Some(slot) = settings.media.scratch.slot {
-        lamps.push((
+        lamps.push(storage_lamp(
             format!("XFR{slot}"),
-            presentation.leds & (activity::disk_read(slot) | activity::disk_write(slot)) != 0,
-            presentation.leds & activity::disk_write(slot) != 0,
+            "Scratch disk: green reads / amber writes".into(),
+            bits,
+            activity::disk_read(slot),
+            activity::disk_write(slot),
             DISK_LED,
         ));
     }
-    let non_storage_lamps = lamps.len();
-    for (&id, medium) in &presentation.media.devices {
+    for (&id, medium) in &p.media.devices {
         let disk = medium.kind == MediaKind::Disk;
-        lamps.push((
+        lamps.push(storage_lamp(
             format!(
                 "{}{}",
                 if disk { "HD" } else { "CD" },
@@ -1082,76 +1217,161 @@ fn draw_leds(
                     format!("{}:{}", id / 16, id % 16)
                 }
             ),
-            presentation.leds & (activity::disk_read(id) | activity::disk_write(id)) != 0,
-            presentation.leds & activity::disk_write(id) != 0,
+            format!(
+                "SCSI {}:{}: {} reads / amber writes",
+                id / 16,
+                id % 16,
+                if disk { "green" } else { "cyan" }
+            ),
+            bits,
+            activity::disk_read(id),
+            activity::disk_write(id),
             if disk { DISK_LED } else { CD_LED },
         ));
     }
-    // Many wide-bus targets cannot all fit in the strip. Group storage lamps
-    // by controller and kind in that case, retaining separate read/write colors.
-    let lamp_width = |lamps: &[(String, bool, bool, LedPalette)]| {
-        lamps
-            .iter()
-            .map(|(label, ..)| 28 + label.len() as i32 * 8)
-            .sum::<i32>()
-    };
-    if lamp_width(&lamps) > WIDTH as i32 - 200 {
-        lamps.truncate(non_storage_lamps);
+    if lamps.iter().map(Lamp::width).sum::<i32>() > WIDTH as i32 - 200 {
+        // Wide buses and large SMP machines keep every CPU, grouping storage.
+        for (index, lamp) in lamps.iter_mut().skip(1).take(count).enumerate() {
+            lamp.label = format!("C{index}");
+        }
+        lamps.truncate(non_storage);
         for controller in 0..2 {
             for kind in [MediaKind::Disk, MediaKind::Cdrom] {
-                let slots: Vec<_> = presentation
-                    .media
-                    .devices
-                    .iter()
-                    .filter(|(slot, medium)| **slot / 16 == controller && medium.kind == kind)
-                    .map(|(&slot, _)| slot)
-                    .collect();
-                if slots.is_empty() {
-                    continue;
+                let mut reads = 0;
+                let mut writes = 0;
+                for (&id, medium) in &p.media.devices {
+                    if id / 16 == controller && medium.kind == kind {
+                        reads |= activity::disk_read(id);
+                        writes |= activity::disk_write(id);
+                    }
                 }
-                let reads = slots
-                    .iter()
-                    .fold(0, |bits, &slot| bits | activity::disk_read(slot));
-                let writes = slots
-                    .iter()
-                    .fold(0, |bits, &slot| bits | activity::disk_write(slot));
-                let disk = kind == MediaKind::Disk;
-                lamps.push((
-                    format!("{}{}:*", if disk { "HD" } else { "CD" }, controller),
-                    presentation.leds & (reads | writes) != 0,
-                    presentation.leds & writes != 0,
-                    if disk { DISK_LED } else { CD_LED },
-                ));
+                if kind == MediaKind::Disk
+                    && let Some(slot) = settings.media.scratch.slot.filter(|s| s / 16 == controller)
+                {
+                    reads |= activity::disk_read(slot);
+                    writes |= activity::disk_write(slot);
+                }
+                if reads != 0 {
+                    lamps.push(storage_lamp(
+                        format!(
+                            "{}{}:*",
+                            if kind == MediaKind::Disk { "HD" } else { "CD" },
+                            controller
+                        ),
+                        format!("SCSI bus {controller}: grouped drive activity; amber writes"),
+                        bits,
+                        reads,
+                        writes,
+                        if kind == MediaKind::Disk {
+                            DISK_LED
+                        } else {
+                            CD_LED
+                        },
+                    ));
+                }
             }
         }
     }
-    let width: i32 = lamps
-        .iter()
-        .map(|(label, ..)| 20 + label.len() as i32 * 8)
-        .sum::<i32>()
-        + (lamps.len() as i32 - 1) * 8;
-    let mut x = (WIDTH as i32 - width) / 2;
-    let lamp_y = y + (LED_HEIGHT as i32 - 10) / 2;
-    for (label, lit, write, palette) in lamps {
-        let color = if !lit {
-            palette.idle
-        } else if write {
+    if p.telemetry.extra_storage {
+        lamps.push(storage_lamp(
+            "EXT".into(),
+            "Expansion storage (NVMe / Fibre Channel): green reads / amber writes".into(),
+            bits,
+            activity::EXT_READ,
+            activity::EXT_WRITE,
+            DISK_LED,
+        ));
+    }
+    lamps
+}
+
+fn lamp_layout(lamps: &[Lamp], capture: Option<&str>) -> (f32, f32) {
+    let width = lamps.iter().map(Lamp::width).sum::<i32>() as f32 - 8.0;
+    let left = capture.map_or(8.0, |s| s.len() as f32 * 8.0 + 24.0);
+    let available = WIDTH as f32 - left - 8.0;
+    let scale = (available / width).min(1.0);
+    (left + (available - width * scale) / 2.0, scale)
+}
+
+fn lamp_hint(settings: &Settings, p: &Presentation<'_>) -> Option<String> {
+    let (px, py) = p.pointer?;
+    if py < (HEIGHT - LED_HEIGHT) as f32 || py >= HEIGHT as f32 {
+        return None;
+    }
+    let lamps = status_lamps(settings, p);
+    let (mut x, scale) = lamp_layout(&lamps, p.capture_label);
+    for lamp in lamps {
+        let right = x + lamp.width() as f32 * scale;
+        if px >= x && px < right {
+            return Some(lamp.hint);
+        }
+        x = right;
+    }
+    None
+}
+
+fn draw_leds(
+    canvas: &mut WindowCanvas,
+    settings: &Settings,
+    p: &Presentation<'_>,
+) -> Result<(), sdl3::Error> {
+    let y = (HEIGHT - LED_HEIGHT) as i32;
+    fill(
+        canvas,
+        Rect::new(0, y, WIDTH, LED_HEIGHT),
+        Color::RGB(18, 18, 18),
+    )?;
+    fill(canvas, Rect::new(0, y, WIDTH, 1), Color::RGB(50, 50, 50))?;
+    if let Some(label) = p.capture_label {
+        text(canvas, 8, y + 7, label, Color::RGB(255, 96, 80))?;
+    }
+    let lamps = status_lamps(settings, p);
+    let (start, scale) = lamp_layout(&lamps, p.capture_label);
+    canvas.set_scale(scale, scale)?;
+    let mut x = (start / scale) as i32;
+    let lamp_y = ((y as f32 + (LED_HEIGHT as f32 - 10.0 * scale) / 2.0) / scale) as i32;
+    for lamp in lamps {
+        for side in 0..2 {
+            let at = x + side as i32 * 7;
+            let rect = Rect::new(at, lamp_y, 7, 10);
+            if let Some(gauges) = lamp.gauges {
+                fill(canvas, rect, AUDIO_LED.idle)?;
+                let height = (u32::from(gauges[side]) * 8).div_ceil(255);
+                if height > 0 {
+                    fill(
+                        canvas,
+                        Rect::new(at, lamp_y + 9 - height as i32, 7, height),
+                        lamp.halves[side],
+                    )?;
+                }
+            } else {
+                fill(canvas, rect, lamp.halves[side])?;
+            }
+        }
+        if let Some(color) = lamp.tick {
+            fill(canvas, Rect::new(x, lamp_y + 7, 14, 3), color)?;
+        }
+        canvas.set_draw_color(if lamp.flash {
             WRITE_LED
         } else {
-            palette.active
-        };
-        let rect = Rect::new(x, lamp_y, 14, 10);
-        fill(canvas, rect, color)?;
-        canvas.set_draw_color(Color::RGB(0, 0, 0));
-        canvas.draw_rect(rect)?;
+            Color::RGB(0, 0, 0)
+        });
+        canvas.draw_rect(Rect::new(x, lamp_y, 14, 10))?;
+        if lamp.halves[0] != lamp.halves[1] || lamp.gauges.is_some() {
+            canvas.draw_line(
+                (x as f32 + 7.0, lamp_y as f32),
+                (x as f32 + 7.0, lamp_y as f32 + 9.0),
+            )?;
+        }
         text(
             canvas,
             x + 20,
             lamp_y + 1,
-            &label,
+            &lamp.label,
             Color::RGB(205, 205, 205),
         )?;
-        x += 20 + label.len() as i32 * 8 + 8;
+        x += lamp.width();
     }
+    canvas.set_scale(1.0, 1.0)?;
     Ok(())
 }

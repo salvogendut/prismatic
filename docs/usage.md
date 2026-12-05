@@ -22,8 +22,9 @@ scanlines, filtering and saved desktop preferences. SDL keyboard and relative
 mouse input now reach the guest through Iris's PS/2 controller.
 
 **F9 > Media** attaches hard disks and CD-ROMs; bottom LEDs show machine, CPU,
-network and disk activity, with a separate white LED for each CPU (`CPU0`,
-and `CPU1` on dual-CPU Octane). **Guest audio plays through SDL3**, with saved mute
+network TX/RX (yellow/green halves), audio and disk activity, with a separate
+white LED for each CPU. Hover a lamp for rates and details.
+**Guest audio plays through SDL3**, with saved mute
 and volume controls in General. Screenshots play the shared Happy Years shutter
 sound independently. With fresh NVRAM and
 no disk, the PROM normally displays "Unable to boot; press any key to continue".

@@ -38,6 +38,7 @@ mod settings;
 mod smoke;
 mod sound;
 mod storage;
+mod telemetry;
 mod view;
 
 use emulator::{Emulator, Phase, Status};
@@ -1406,6 +1407,22 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 None
             };
+            let pointer = if guest.captured
+                || overlay.session.is_some()
+                || overlay.dialog.is_some()
+                || overlay.report.is_some()
+                || overlay.busy
+            {
+                None
+            } else {
+                let state = events.mouse_state();
+                display::window_to_view(
+                    (state.x(), state.y()),
+                    canvas.window().size(),
+                    canvas.window().size_in_pixels(),
+                    (view::WIDTH, view::HEIGHT),
+                )
+            };
             view::draw(
                 &mut canvas,
                 &texture,
@@ -1420,6 +1437,8 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                     placeholder,
                     captured: guest.captured,
                     leds: leds.lit,
+                    telemetry: &status.telemetry,
+                    pointer,
                     media: &active.media,
                     running: status.phase == Phase::Running && stopping.is_none(),
                     debug_lines: &debug_lines,

@@ -296,3 +296,17 @@ On a desktop, also check selection and Ctrl+Shift+C/V, Copy command, scrollbar
 and wheel navigation, F9 draft/discard, focus loss, pause/resume and F2 label
 changes. Connect minicom through the displayed PTY alias and verify both consoles
 receive output. Reset creates a fresh endpoint; reconnect minicom afterward.
+
+## Status indicators
+
+The activity tests cover independent TX/RX pulses and expiry, non-overlapping
+CPU/storage bits, native storage bus routing, counter resets and neutral timer
+health before programming or while paused. IRIS's `status::telemetry_tests`
+checks both frontend/native-bar sampling orders and headless polling.
+
+For a manual check, release input capture with Ctrl+Enter and hover each bottom
+lamp. Guest network traffic should flash yellow on NET's left (TX), green on
+its right (RX), or both. Play guest audio and read/write a disk to check AUD
+and storage. Enable Tinker for JIT/GFX details. Pause and confirm the CPU timer
+bands are neutral. Check a many-CPU label and multiple SCSI targets: every CPU
+must remain visible, storage may group, and GIF recording text must not overlap.
