@@ -2028,6 +2028,7 @@ dependencies = [
  "iris-audio",
  "iris-hostcall",
  "iris-hostgl",
+ "iris-time",
  "junit-report",
  "libc",
  "libchdman-rs",
@@ -2091,6 +2092,13 @@ dependencies = [
  "iris-hostcall",
  "libc",
  "log",
+]
+
+[[package]]
+name = "iris-time"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
