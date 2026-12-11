@@ -64,7 +64,7 @@ dependency set. The successful build's Iris and Instigator revisions and setting
 in `target/bootstrap/<source-key>/build-info.json`.
 Instigator checkouts live under `target/bootstrap/instigator/<source-key>/instigator`
 with the same clean-worktree and fast-forward rules. Every `make` fetches both
-branches. The build downloads a checksum-pinned Go 1.27.1 toolchain into this
+branches. The build downloads a checksum-pinned Go 1.27.4 toolchain into this
 private cache, verifies modules against `go.sum`, and compiles Instigator beside
 Prismatic in `target/release` (or `target/debug`). No system Go installation or
 Podman is needed. A failed helper build preserves the previous helper and fails
