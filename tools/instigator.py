@@ -14,13 +14,13 @@ from build import BuildError, ROOT, execute, fetch_source, git, source_directory
 
 REPO = 'https://github.com/jamesbraid/instigator.git'
 BRANCH = 'main'
-GO_VERSION = '1.27.1'
+GO_VERSION = '1.27.4'
 # Official archive checksums: https://go.dev/dl/?mode=json&include=all
 GO_SHA256 = {
-    'linux-amd64': '63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445',
-    'darwin-amd64': '8f8f52c6649542cf027bbc9b9c68d1ec042f9f34808a40413f0b8b3f66f3caa4',
-    'darwin-arm64': 'ee215d57e0ec269c60cc9ceca68e6bda321ba9ee5afe24f4b0988703c2d87d12',
-    'windows-amd64': 'a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d',
+    'linux-amd64': '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840',
+    'darwin-amd64': '2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43',
+    'darwin-arm64': '91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4',
+    'windows-amd64': '178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e',
 }
 
 
